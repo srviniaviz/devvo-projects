@@ -47,22 +47,42 @@ impl App {
 
         let filter = self.branch_filter.to_lowercase();
         let visible = |b: &&Branch| filter.is_empty() || b.name.to_lowercase().contains(&filter);
-        let local: Vec<&Branch> = list.iter().filter(|b| !b.remote).filter(visible).collect();
-        let remote: Vec<&Branch> = list.iter().filter(|b| b.remote).filter(visible).collect();
-        let local_names: HashSet<&str> = list.iter().filter(|b| !b.remote).map(|b| b.name.as_str()).collect();
+        let local: Vec<&Branch> = list.branches.iter().filter(|b| !b.remote).filter(visible).collect();
+        let remote: Vec<&Branch> = list.branches.iter().filter(|b| b.remote).filter(visible).collect();
+        let local_names: HashSet<&str> = list.branches.iter().filter(|b| !b.remote).map(|b| b.name.as_str()).collect();
 
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             egui::Frame::new().inner_margin(Margin::symmetric(10, 0)).show(ui, |ui| {
                 section_label(ui, &format!("LOCAIS  {}", local.len()), None);
                 for b in &local {
-                    let resp = branch_row(ui, b, false);
+                    let saved = list.saved_for(&b.name).is_some();
+                    let resp = branch_row(ui, b, false, saved);
                     if resp.double_clicked() && !b.current {
-                        self.run_op(Op::Switch(b.name.clone()));
+                        self.request_switch(b.name.clone(), false);
                     }
                     resp.context_menu(|ui| {
                         if ui.add_enabled(!b.current, egui::Button::new("Trocar para esta branch")).clicked() {
-                            self.run_op(Op::Switch(b.name.clone()));
+                            self.request_switch(b.name.clone(), false);
                             ui.close();
+                        }
+                        if saved {
+                            if b.current && ui.button("Restaurar alterações guardadas").clicked() {
+                                self.run_op(Op::RestoreSaved(b.name.clone()));
+                                ui.close();
+                            }
+                            if ui.button(RichText::new("Descartar alterações guardadas…").color(DELETED)).clicked()
+                            {
+                                self.confirm = Some(Confirm {
+                                    title: format!("Descartar as alterações guardadas de {}?", b.name),
+                                    body:
+                                        "Elas foram guardadas quando você trocou de branch. Descartar apaga essa stash \
+                                           e não dá para desfazer."
+                                            .into(),
+                                    yes: "Descartar".into(),
+                                    op: Op::DropSaved(b.name.clone()),
+                                });
+                                ui.close();
+                            }
                         }
                         if ui.button("Copiar nome").clicked() {
                             ui.ctx().copy_text(b.name.clone());
@@ -89,21 +109,21 @@ impl App {
                 for b in &remote {
                     let short = b.name.split_once('/').map(|x| x.1).unwrap_or(&b.name);
                     let has_local = local_names.contains(short);
-                    let resp = branch_row(ui, b, has_local);
+                    let resp = branch_row(ui, b, has_local, false);
                     if resp.double_clicked() {
                         if has_local {
-                            self.run_op(Op::Switch(short.to_string()));
+                            self.request_switch(short.to_string(), false);
                         } else {
-                            self.run_op(Op::Track(b.name.clone()));
+                            self.request_switch(b.name.clone(), true);
                         }
                     }
                     resp.context_menu(|ui| {
                         let label = if has_local { "Trocar para a local" } else { "Criar local e trocar" };
                         if ui.button(label).clicked() {
                             if has_local {
-                                self.run_op(Op::Switch(short.to_string()));
+                                self.request_switch(short.to_string(), false);
                             } else {
-                                self.run_op(Op::Track(b.name.clone()));
+                                self.request_switch(b.name.clone(), true);
                             }
                             ui.close();
                         }
@@ -115,7 +135,11 @@ impl App {
                 }
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("duplo clique troca de branch · botão direito para mais opções").color(FAINT).small(),
+                    RichText::new(
+                        "duplo clique troca de branch (suas alterações não se perdem) · Ctrl+Shift+B troca rápida",
+                    )
+                    .color(FAINT)
+                    .small(),
                 );
                 ui.add_space(12.0);
             });
@@ -123,7 +147,7 @@ impl App {
     }
 }
 
-fn branch_row(ui: &mut Ui, b: &Branch, dim: bool) -> Response {
+fn branch_row(ui: &mut Ui, b: &Branch, dim: bool, saved: bool) -> Response {
     let h = 40.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let p = ui.painter_at(rect);
@@ -160,7 +184,15 @@ fn branch_row(ui: &mut Ui, b: &Branch, dim: bool) -> Response {
     }
     if !b.upstream.is_empty() {
         let g = p.layout_no_wrap(format!("→ {}", b.upstream), mono(11.0), FAINT);
+        let w = g.size().x;
         p.galley(pos2(tx, rect.top() + 7.0), g, FAINT);
+        tx += w + 10.0;
+    }
+    if saved {
+        let g = p.layout_no_wrap("alterações guardadas".into(), ui_font(11.0), UNTRACKED);
+        let br = Rect::from_min_size(pos2(tx, rect.top() + 5.0), vec2(g.size().x + 12.0, 17.0));
+        p.rect_stroke(br, CornerRadius::same(8), Stroke::new(1.0, UNTRACKED.gamma_multiply(0.6)), StrokeKind::Inside);
+        p.galley(pos2(br.left() + 6.0, br.center().y - g.size().y / 2.0), g, UNTRACKED);
     }
 
     let tg = p.layout_no_wrap(time::ago(b.time), ui_font(12.0), MUTED);

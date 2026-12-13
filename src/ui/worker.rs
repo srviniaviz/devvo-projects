@@ -3,13 +3,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::domain::git::{Area, Branch, Commit, Status};
+use crate::domain::git::{Area, BranchList, Commit, Status};
 
 pub(crate) type Shared<T> = Result<Arc<T>, String>;
 
 pub(crate) enum Msg {
     Status(PathBuf, Shared<Status>),
-    Branches(PathBuf, Shared<Vec<Branch>>),
+    Branches(PathBuf, Shared<BranchList>),
     Log(PathBuf, Shared<Vec<Commit>>),
     Diff(DiffKey, Result<Arc<Vec<String>>, String>),
     Op(PathBuf, String, Result<String, String>),

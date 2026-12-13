@@ -1,6 +1,24 @@
 use std::path::Path;
 
 use super::git;
+use super::switch::{Saved, saved_changes};
+
+/// Branches e as alterações guardadas automaticamente em cada uma.
+#[derive(Clone, Debug, Default)]
+pub struct BranchList {
+    pub branches: Vec<Branch>,
+    pub saved: Vec<Saved>,
+}
+
+impl BranchList {
+    pub fn saved_for(&self, branch: &str) -> Option<&Saved> {
+        super::switch::saved_for(&self.saved, branch)
+    }
+}
+
+pub fn branch_list(dir: &Path) -> Result<BranchList, String> {
+    Ok(BranchList { branches: branches(dir)?, saved: saved_changes(dir)? })
+}
 
 #[derive(Clone, Debug)]
 pub struct Branch {

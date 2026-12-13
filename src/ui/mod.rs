@@ -37,7 +37,7 @@ pub(crate) mod prelude {
 
     pub(crate) use crate::domain::config::{Config, Project};
     pub(crate) use crate::domain::files::{self, Entry};
-    pub(crate) use crate::domain::git::{self, Area, Branch, Commit, FileChange, Op, Status};
+    pub(crate) use crate::domain::git::{self, Area, Branch, BranchList, CarryMode, Commit, FileChange, Op, Status};
     pub(crate) use crate::domain::time;
     pub(crate) use crate::platform::process;
     pub(crate) use crate::platform::shell::{self, Shell};

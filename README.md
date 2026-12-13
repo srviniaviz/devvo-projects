@@ -35,23 +35,39 @@ src/
     input.rs      teclas -> sequências xterm (puro, testado)
     palette.rs    cores ANSI/256/truecolor (puro, testado)
   domain/       sem UI, testável isoladamente
-    git/          status, diff, branches, log, operações (CLI do git)
+    git/          status, diff, branches, log, troca segura, operações (CLI do git)
     files.rs      árvore, pré-visualização, busca de repositórios
     fuzzy.rs      busca aproximada da troca rápida
     config.rs     persistência
   platform/     integração com o Windows (processos, shells, barra de título)
-tests/          integração: git em repositórios temporários, shell no ConPTY
+tests/          integração: git e troca de branch em repositórios temporários, shell no ConPTY
 ```
 
 O git é chamado pelo CLI (não libgit2) para ter o mesmo comportamento do
 terminal: credenciais, hooks e mensagens. A execução fica separada do parsing,
 e o parsing é testado com saídas reais.
 
+## Troca de branch sem perder alterações
+
+Com alterações não commitadas, o devvo pergunta o que fazer:
+
+- **Guardar nesta branch** (padrão): tudo, inclusive arquivos novos e o que
+  estava no stage, vai para uma stash marcada `devvo:autostash:<branch>`. Ao
+  voltar para a branch, as alterações são restauradas sozinhas.
+- **Levar junto**: `git switch` normal. Se as alterações conflitarem com a
+  outra branch, o git recusa e nada muda.
+
+Se a troca falhar, as alterações são devolvidas. Se restaurar gerar conflito,
+a stash é mantida. Stashes criadas por você não são tocadas. Na aba Branches,
+branches com alterações guardadas têm um selo, e o botão direito permite
+restaurar ou descartar.
+
 ## Atalhos
 
 | Ação | Atalho |
 |---|---|
 | Trocar de projeto (busca) | Ctrl+P |
+| Trocar de branch (busca) | Ctrl+Shift+B |
 | Projeto anterior / próximo | Alt+↑ / Alt+↓ |
 | Mostrar/ocultar terminal | Ctrl+J ou Ctrl+` |
 | Novo terminal | Ctrl+Shift+T |

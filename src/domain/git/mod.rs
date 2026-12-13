@@ -9,17 +9,19 @@ mod diff;
 mod log;
 mod ops;
 mod status;
+mod switch;
 
 use std::path::Path;
 use std::process::Command;
 
 use crate::platform::process;
 
-pub use branch::{Branch, branches, parse_branches};
+pub use branch::{Branch, BranchList, branch_list, branches, parse_branches};
 pub use diff::diff;
 pub use log::{Commit, log, parse_log};
 pub use ops::Op;
 pub use status::{Area, FileChange, Status, conflict_label, is_repo, parse_status, status};
+pub use switch::{CarryMode, Saved, local_name, saved_changes, saved_for};
 
 /// Executa `git` em `dir` sem abrir janela de console e sem pedir credenciais no terminal.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {

@@ -110,8 +110,9 @@ impl App {
                     if let Some(st) = st {
                         let b = if st.detached { "HEAD destacado" } else { &st.branch };
                         let pill = pill(ui, &format!("⎇ {b}"), ACCENT, ACCENT_DIM);
-                        if pill.on_hover_text("Ver branches").clicked() {
-                            self.tab = Tab::Branches;
+                        if pill.on_hover_text(format!("Trocar de branch · {}", hint(Command::SwitchBranch))).clicked()
+                        {
+                            self.open_branch_picker();
                         }
                         match &st.upstream {
                             Some(u) => {

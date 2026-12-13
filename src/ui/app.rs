@@ -4,7 +4,7 @@ use crate::platform::titlebar;
 use crate::ui::commands;
 use crate::ui::prelude::*;
 use crate::ui::terminals::Terminals;
-use crate::ui::views::Switcher;
+use crate::ui::views::{PickerState, SwitchRequest};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tab {
@@ -49,7 +49,7 @@ pub struct App {
     pub(crate) rx: Receiver<Msg>,
 
     pub(crate) statuses: HashMap<PathBuf, Shared<Status>>,
-    pub(crate) branches: HashMap<PathBuf, Shared<Vec<Branch>>>,
+    pub(crate) branches: HashMap<PathBuf, Shared<BranchList>>,
     pub(crate) logs: HashMap<PathBuf, Shared<Vec<Commit>>>,
     pub(crate) inflight: HashSet<(PathBuf, Job)>,
     pub(crate) polled: HashMap<PathBuf, Instant>,
@@ -69,7 +69,9 @@ pub struct App {
     pub(crate) confirm: Option<Confirm>,
     pub(crate) settings_open: bool,
     pub(crate) terms: Terminals,
-    pub(crate) switcher: Switcher,
+    pub(crate) switcher: PickerState,
+    pub(crate) branch_picker: PickerState,
+    pub(crate) switch_request: Option<SwitchRequest>,
 }
 
 impl App {
@@ -102,7 +104,9 @@ impl App {
             confirm: None,
             settings_open: false,
             terms: Terminals::default(),
-            switcher: Switcher::default(),
+            switcher: PickerState::default(),
+            branch_picker: PickerState::default(),
+            switch_request: None,
         };
         if app.cfg.selected.is_none() {
             app.cfg.selected = app.cfg.projects.first().map(|p| p.path.clone());
@@ -148,7 +152,7 @@ impl App {
             return;
         }
         let r = repo.to_path_buf();
-        self.job(repo, Job::Branches, move || Msg::Branches(r.clone(), git::branches(&r).map(Arc::new)));
+        self.job(repo, Job::Branches, move || Msg::Branches(r.clone(), git::branch_list(&r).map(Arc::new)));
         let r = repo.to_path_buf();
         self.job(repo, Job::Log, move || Msg::Log(r.clone(), git::log(&r).map(Arc::new)));
     }
@@ -400,6 +404,8 @@ impl eframe::App for App {
         self.confirm_dialog(&ctx);
         self.settings(&ctx);
         self.switcher(&ctx);
+        self.branch_picker(&ctx);
+        self.switch_dialog(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) {
             self.cfg.save();
@@ -411,6 +417,7 @@ impl App {
     pub(crate) fn run_command(&mut self, cmd: Command) {
         match cmd {
             Command::QuickSwitch => self.open_switcher(),
+            Command::SwitchBranch => self.open_branch_picker(),
             Command::Settings => self.settings_open = !self.settings_open,
             Command::PrevProject => self.step_project(-1),
             Command::NextProject => self.step_project(1),

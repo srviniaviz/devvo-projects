@@ -3,7 +3,7 @@
 mod common;
 
 use common::Repo;
-use devvo::domain::git::{self, Area, Op};
+use devvo::domain::git::{self, Area, CarryMode, Op};
 
 #[test]
 fn clean_repo_after_first_commit() {
@@ -85,7 +85,7 @@ fn branches_create_switch_and_delete() {
     assert!(names.contains(&("feature/x".into(), true)));
     assert!(names.contains(&("main".into(), false)));
 
-    Op::Switch("main".into()).run(&r.path).unwrap();
+    Op::Switch { target: "main".into(), track: false, mode: CarryMode::Keep }.run(&r.path).unwrap();
     Op::DeleteBranch("feature/x".into()).run(&r.path).unwrap();
     assert_eq!(git::branches(&r.path).unwrap().len(), 1);
 }
@@ -95,7 +95,7 @@ fn errors_come_back_as_git_messages() {
     let r = Repo::new();
     r.write("a.txt", "1\n");
     r.commit_all("inicial");
-    let e = Op::Switch("nao-existe".into()).run(&r.path).unwrap_err();
+    let e = Op::Switch { target: "nao-existe".into(), track: false, mode: CarryMode::Keep }.run(&r.path).unwrap_err();
     assert!(!e.is_empty());
 }
 

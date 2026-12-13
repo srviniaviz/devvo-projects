@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::git;
+use super::switch::{self, CarryMode};
 use crate::platform::process;
 
 #[derive(Clone, Debug)]
@@ -12,13 +13,21 @@ pub enum Op {
     StageAll,
     UnstageAll,
     Commit(String),
-    Switch(String),
-    Track(String),
+    /// Troca de branch guardando ou levando as alterações (ver `switch`).
+    Switch {
+        target: String,
+        track: bool,
+        mode: CarryMode,
+    },
+    RestoreSaved(String),
+    DropSaved(String),
     NewBranch(String),
     DeleteBranch(String),
     Fetch,
     Pull,
-    Push { set_upstream: bool },
+    Push {
+        set_upstream: bool,
+    },
     Ours(String),
     Theirs(String),
     Resolve(String),
@@ -34,7 +43,11 @@ impl Op {
             Op::StageAll => "preparando tudo".into(),
             Op::UnstageAll => "limpando o stage".into(),
             Op::Commit(_) => "criando commit".into(),
-            Op::Switch(b) | Op::Track(b) => format!("trocando para {b}"),
+            Op::Switch { target, track, .. } => {
+                format!("trocando para {}", if *track { switch::local_name(target) } else { target })
+            }
+            Op::RestoreSaved(b) => format!("restaurando alterações de {b}"),
+            Op::DropSaved(b) => format!("descartando alterações guardadas de {b}"),
             Op::NewBranch(b) => format!("criando branch {b}"),
             Op::DeleteBranch(b) => format!("excluindo {b}"),
             Op::Fetch => "buscando remotos".into(),
@@ -56,8 +69,9 @@ impl Op {
             Op::StageAll => g(&["add", "-A"]),
             Op::UnstageAll => g(&["reset", "-q"]),
             Op::Commit(m) => g(&["commit", "-m", m]),
-            Op::Switch(b) => g(&["switch", b]),
-            Op::Track(b) => g(&["switch", "--track", b]),
+            Op::Switch { target, track, mode } => switch::switch_branch(dir, target, *track, *mode),
+            Op::RestoreSaved(b) => switch::restore_saved(dir, b),
+            Op::DropSaved(b) => switch::drop_saved(dir, b),
             Op::NewBranch(b) => g(&["switch", "-c", b]),
             Op::DeleteBranch(b) => g(&["branch", "-d", b]),
             Op::Fetch => g(&["fetch", "--all", "--prune"]),

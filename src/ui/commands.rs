@@ -9,6 +9,7 @@ use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     QuickSwitch,
+    SwitchBranch,
     ToggleTerminal,
     NewTerminal,
     CloseTerminal,
@@ -35,6 +36,7 @@ pub const BINDINGS: &[(Command, KeyboardShortcut, &str)] = &[
     (Command::ExternalTerminal, KeyboardShortcut::new(CTRL_SHIFT, Key::X), "Terminal externo"),
     (Command::Explorer, KeyboardShortcut::new(CTRL_SHIFT, Key::E), "Abrir no Explorer"),
     (Command::Editor, KeyboardShortcut::new(CTRL_SHIFT, Key::O), "Abrir no editor"),
+    (Command::SwitchBranch, KeyboardShortcut::new(CTRL_SHIFT, Key::B), "Trocar de branch"),
     (Command::QuickSwitch, KeyboardShortcut::new(CTRL, Key::P), "Trocar de projeto"),
     (Command::ToggleTerminal, KeyboardShortcut::new(CTRL, Key::Backtick), "Mostrar/ocultar terminal"),
     (Command::ToggleTerminal, KeyboardShortcut::new(CTRL, Key::J), "Mostrar/ocultar terminal"),

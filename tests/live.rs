@@ -40,3 +40,19 @@ fn agents_installed() {
         println!("{} {}", a.label(), a.installed());
     }
 }
+
+#[test]
+#[ignore]
+fn update_from_latest_release() {
+    use devvo::platform::update;
+    use std::sync::{Arc, atomic::AtomicU64};
+    let r = update::latest().unwrap();
+    println!("última: {} ({} bytes no instalador)", r.version, r.installer.as_ref().unwrap().size);
+    let progress = Arc::new(AtomicU64::new(0));
+    let path = update::download(&r, progress.clone()).unwrap();
+    let size = std::fs::metadata(&path).unwrap().len();
+    println!("baixado e conferido: {} ({size} bytes)", path.display());
+    assert_eq!(size, r.installer.unwrap().size);
+    // na mesma versão do app, check() não oferece atualização
+    println!("check(): {:?}", update::check().unwrap().map(|r| r.version));
+}

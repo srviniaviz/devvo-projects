@@ -139,10 +139,14 @@ fn get_text(url: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// A última release publicada (sem comparar versões).
+pub fn latest() -> Result<Release, String> {
+    parse_release(&get_text(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?)
+}
+
 /// Consulta o GitHub. `Ok(None)` quando já está na versão mais nova.
 pub fn check() -> Result<Option<Release>, String> {
-    let json = get_text(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?;
-    let r = parse_release(&json)?;
+    let r = latest()?;
     let current = Version::parse(CURRENT).expect("versão do Cargo.toml");
     Ok((r.version > current).then_some(r))
 }

@@ -1,6 +1,7 @@
 //! Terminais embutidos por projeto: cada projeto tem suas abas, que continuam
 //! rodando quando você troca de projeto.
 
+use crate::domain::config::{SavedTabs, SavedTerminal};
 use crate::terminal::Session;
 use crate::ui::prelude::*;
 
@@ -37,6 +38,8 @@ pub(crate) struct Terminals {
     pub focus: bool,
     pub selection: Option<Selection>,
     pub scroll_acc: f32,
+    /// Projetos cujas abas salvas já foram reabertas nesta execução.
+    pub restored: HashSet<PathBuf>,
     next_id: u64,
 }
 
@@ -50,6 +53,7 @@ impl Default for Terminals {
             focus: false,
             selection: None,
             scroll_acc: 0.0,
+            restored: HashSet::new(),
             next_id: 1,
         }
     }
@@ -87,6 +91,20 @@ impl Terminals {
     }
 }
 
+/// Abas a salvar: as abertas agora, mais as salvas de projetos que ainda não
+/// foram reabertos nesta execução (não se perdem só porque você não os abriu).
+pub fn merge_saved(live: Vec<SavedTabs>, previous: &[SavedTabs], restored: &HashSet<PathBuf>) -> Vec<SavedTabs> {
+    let mut out = live;
+    for p in previous {
+        if !restored.contains(&p.project) && !out.iter().any(|l| l.project == p.project) {
+            out.push(p.clone());
+        }
+    }
+    out.retain(|t| !t.tabs.is_empty());
+    out.sort_by(|a, b| a.project.cmp(&b.project));
+    out
+}
+
 /// Aba ativa depois de remover a de índice `removed` (sobraram `remaining`).
 /// Fechar uma aba anterior à ativa não muda qual terminal está à vista.
 pub fn active_after_remove(active: usize, removed: usize, remaining: usize) -> usize {
@@ -105,11 +123,77 @@ pub fn cycle_index(active: usize, delta: i32, n: usize) -> usize {
 }
 
 impl App {
+    /// Reabre (uma vez por execução) as abas que o projeto tinha ao fechar o app.
+    pub(crate) fn restore_terminals(&mut self, project: &Path) {
+        if !self.terms.restored.insert(project.to_path_buf()) {
+            return;
+        }
+        let Some(saved) = self.cfg.terminals.iter().find(|t| t.project == project).cloned() else { return };
+        if !project.is_dir() {
+            return;
+        }
+        let (open, focus) = (self.terms.open, self.terms.focus);
+        for t in &saved.tabs {
+            let cwd = if t.cwd.is_dir() { t.cwd.clone() } else { project.to_path_buf() };
+            self.spawn_terminal(project, t.shell, cwd, t.run.clone(), false);
+        }
+        let n = self.terms.count(project);
+        if n > 0 {
+            self.terms.active.insert(project.to_path_buf(), saved.active.min(n - 1));
+        }
+        // na primeira abertura o painel volta como estava; depois, não muda nada
+        let first = self.terms.restored.len() == 1;
+        self.terms.open = if first { self.cfg.terminal_open && n > 0 } else { open };
+        self.terms.focus = if first { self.terms.open } else { focus };
+    }
+
+    /// Mantém `cfg.terminals` igual às abas abertas; grava quando muda.
+    pub(crate) fn sync_saved_terminals(&mut self) {
+        let mut live: Vec<SavedTabs> = self
+            .terms
+            .sessions
+            .iter()
+            .map(|(project, list)| SavedTabs {
+                project: project.clone(),
+                tabs: list
+                    .iter()
+                    .map(|s| SavedTerminal { cwd: s.cwd.clone(), shell: s.shell, run: s.run.clone() })
+                    .collect(),
+                active: self.terms.active_index(project),
+            })
+            .collect();
+        live.retain(|t| !t.tabs.is_empty());
+        let next = merge_saved(live, &self.cfg.terminals, &self.terms.restored);
+        let open = self.terms.open && self.terms.total() > 0;
+        if next != self.cfg.terminals || open != self.cfg.terminal_open {
+            self.cfg.terminals = next;
+            self.cfg.terminal_open = open;
+            self.cfg.save();
+        }
+    }
+
     /// Abre um terminal embutido para o projeto atual. `cwd` padrão é a raiz do
     /// projeto; `run` é digitado logo após abrir (ex.: `claude`).
     pub(crate) fn new_terminal(&mut self, shell: Shell, cwd: Option<PathBuf>, run: Option<String>) {
         let Some(project) = self.cfg.selected.clone() else { return };
+        self.restore_terminals(&project);
         let cwd = cwd.unwrap_or_else(|| project.clone());
+        if self.spawn_terminal(&project, shell, cwd, run, true) {
+            self.terms.open = true;
+            self.terms.focus = true;
+        }
+    }
+
+    /// Cria a aba. `execute`: manda Enter depois de `run` (ao reabrir, o
+    /// comando só volta digitado, para você decidir se roda de novo).
+    fn spawn_terminal(
+        &mut self,
+        project: &Path,
+        shell: Shell,
+        cwd: PathBuf,
+        run: Option<String>,
+        execute: bool,
+    ) -> bool {
         let (program, args) = shell::embedded_command(shell);
         let id = self.terms.next_id;
         let ctx = self.ctx.clone();
@@ -118,19 +202,24 @@ impl App {
             None => program.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "shell".into()),
         };
         match crate::terminal::Session::spawn(id, &cwd, &program, &args, label, move || ctx.request_repaint()) {
-            Ok(s) => {
-                if let Some(cmd) = run {
-                    s.write(format!("{cmd}\r").as_bytes());
+            Ok(mut s) => {
+                if let Some(cmd) = &run {
+                    let enter = if execute { "\r" } else { "" };
+                    s.write(format!("{cmd}{enter}").as_bytes());
                 }
+                s.run = run;
+                s.shell = shell;
                 self.terms.next_id += 1;
-                let list = self.terms.sessions.entry(project.clone()).or_default();
+                let list = self.terms.sessions.entry(project.to_path_buf()).or_default();
                 list.push(s);
                 let idx = list.len() - 1;
-                self.terms.active.insert(project, idx);
-                self.terms.open = true;
-                self.terms.focus = true;
+                self.terms.active.insert(project.to_path_buf(), idx);
+                true
             }
-            Err(e) => self.toast(e, true),
+            Err(e) => {
+                self.toast(e, true);
+                false
+            }
         }
     }
 
@@ -191,7 +280,30 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{Selection, active_after_remove, cycle_index};
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+
+    use super::{Selection, active_after_remove, cycle_index, merge_saved};
+    use crate::domain::config::{SavedTabs, SavedTerminal};
+    use crate::platform::shell::Shell;
+
+    fn tabs(project: &str, n: usize) -> SavedTabs {
+        let t = SavedTerminal { cwd: PathBuf::from(project), shell: Shell::PowerShell, run: None };
+        SavedTabs { project: PathBuf::from(project), tabs: vec![t; n], active: 0 }
+    }
+
+    #[test]
+    fn saved_tabs_survive_until_their_project_is_opened() {
+        let previous = vec![tabs("a", 2), tabs("b", 1)];
+        let mut restored = HashSet::new();
+        restored.insert(PathBuf::from("a"));
+        // "a" foi reaberto e o usuário fechou tudo; "b" ainda não foi aberto
+        assert_eq!(merge_saved(vec![], &previous, &restored), vec![tabs("b", 1)]);
+        // abas ao vivo substituem as salvas do mesmo projeto
+        assert_eq!(merge_saved(vec![tabs("a", 3)], &previous, &restored), vec![tabs("a", 3), tabs("b", 1)]);
+        restored.insert(PathBuf::from("b"));
+        assert_eq!(merge_saved(vec![], &previous, &restored), vec![]);
+    }
 
     #[test]
     fn closing_tabs_keeps_the_visible_terminal() {

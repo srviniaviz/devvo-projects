@@ -164,8 +164,12 @@ impl App {
                             } else {
                                 e.path.parent().unwrap_or(&project.path).to_path_buf()
                             };
-                            if ui.button("Terminal aqui").clicked() {
+                            if ui.button("Abrir no terminal").clicked() {
                                 self.new_terminal(self.cfg.shell, Some(dir.clone()), None);
+                                ui.close();
+                            }
+                            if ui.button("Abrir em terminal externo").clicked() {
+                                self.open_external(&dir, None);
                                 ui.close();
                             }
                             if ui.button("Copiar caminho").clicked() {

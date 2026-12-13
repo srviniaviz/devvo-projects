@@ -393,6 +393,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.drain();
         let ctx = ui.ctx().clone();
+        if let Some(p) = self.cfg.selected.clone() {
+            self.restore_terminals(&p);
+        }
 
         // polling: projeto ativo a cada 3s, todos a cada 45s (só com a janela focada)
         let focused = ctx.input(|i| i.focused);
@@ -454,6 +457,7 @@ impl eframe::App for App {
         self.avd_dialog(&ctx);
         self.update_dialog(&ctx);
 
+        self.sync_saved_terminals();
         if ctx.input(|i| i.viewport().close_requested()) {
             self.cfg.save();
         }

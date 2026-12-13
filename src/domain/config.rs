@@ -13,6 +13,25 @@ pub struct Project {
     pub pinned: bool,
 }
 
+/// Um terminal embutido aberto, para reabrir na próxima vez.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedTerminal {
+    pub cwd: PathBuf,
+    pub shell: Shell,
+    /// Comando que abriu a aba (ex.: `claude`); volta digitado, sem Enter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+}
+
+/// Abas de terminal de um projeto.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedTabs {
+    pub project: PathBuf,
+    pub tabs: Vec<SavedTerminal>,
+    #[serde(default)]
+    pub active: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -27,6 +46,10 @@ pub struct Config {
     pub agent: Agent,
     /// Procurar novas versões ao abrir e a cada 6 horas.
     pub auto_update: bool,
+    /// Terminais abertos ao fechar o app.
+    pub terminals: Vec<SavedTabs>,
+    /// Painel de terminal estava visível.
+    pub terminal_open: bool,
 }
 
 impl Default for Config {
@@ -40,6 +63,8 @@ impl Default for Config {
             sidebar_width: 270.0,
             agent: Agent::Claude,
             auto_update: true,
+            terminals: vec![],
+            terminal_open: false,
         }
     }
 }

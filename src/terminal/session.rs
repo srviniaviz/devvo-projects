@@ -32,6 +32,10 @@ pub struct Session {
     pub id: u64,
     pub cwd: PathBuf,
     pub label: String,
+    /// Comando digitado ao abrir (para reabrir a aba depois).
+    pub run: Option<String>,
+    /// Shell escolhido pelo app (para reabrir a aba depois).
+    pub shell: crate::platform::shell::Shell,
     parser: Arc<Mutex<Parser>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     master: Box<dyn MasterPty + Send>,
@@ -113,7 +117,19 @@ impl Session {
                 .map_err(|e| e.to_string())?;
         }
 
-        Ok(Self { id, cwd: cwd.to_path_buf(), label, parser, writer, master: pair.master, child, reader_done, size })
+        Ok(Self {
+            id,
+            cwd: cwd.to_path_buf(),
+            label,
+            run: None,
+            shell: Default::default(),
+            parser,
+            writer,
+            master: pair.master,
+            child,
+            reader_done,
+            size,
+        })
     }
 
     pub fn write(&self, bytes: &[u8]) {

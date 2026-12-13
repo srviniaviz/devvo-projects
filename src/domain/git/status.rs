@@ -28,6 +28,10 @@ pub struct Status {
     pub behind: u32,
     pub files: Vec<FileChange>,
     pub op: Option<&'static str>,
+    /// Já existe pelo menos um commit (falso num repositório recém-criado).
+    pub has_commits: bool,
+    /// Quantas alterações guardadas pelo devvo (ao trocar de branch) existem.
+    pub saved: usize,
 }
 
 impl Status {
@@ -47,6 +51,7 @@ pub fn status(dir: &Path) -> Result<Status, String> {
     let raw = git(dir, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?;
     let mut st = parse_status(&raw);
     st.op = repo_operation(dir);
+    st.saved = super::switch::saved_changes(dir).map(|v| v.len()).unwrap_or(0);
     Ok(st)
 }
 
@@ -55,7 +60,9 @@ pub fn parse_status(raw: &str) -> Status {
     let mut it = raw.split('\0').filter(|s| !s.is_empty());
     while let Some(line) = it.next() {
         if let Some(h) = line.strip_prefix("# ") {
-            if let Some(b) = h.strip_prefix("branch.head ") {
+            if let Some(oid) = h.strip_prefix("branch.oid ") {
+                st.has_commits = oid != "(initial)";
+            } else if let Some(b) = h.strip_prefix("branch.head ") {
                 st.detached = b == "(detached)";
                 st.branch = b.to_string();
             } else if let Some(u) = h.strip_prefix("branch.upstream ") {

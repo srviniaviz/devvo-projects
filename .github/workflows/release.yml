@@ -1,0 +1,62 @@
+name: Release
+
+# Publica uma versão: atualize `version` no Cargo.toml, faça commit e crie a tag:
+#   git tag v0.2.0 && git push origin v0.2.0
+# O app instalado encontra a release nova e se atualiza sozinho.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # para montar as notas a partir dos commits
+
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Conferir versão da tag
+        shell: pwsh
+        run: |
+          $v = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$v" -ne "${{ github.ref_name }}") {
+            throw "a tag ${{ github.ref_name }} não bate com a versão do Cargo.toml (v$v)"
+          }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Testes
+        run: cargo test --locked
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Instalador, zip e checksums
+        shell: pwsh
+        run: ./installer/build.ps1 -Version $env:VERSION
+
+      - name: Notas da versão
+        shell: pwsh
+        run: |
+          $prev = git describe --tags --abbrev=0 "${{ github.ref_name }}^" 2>$null
+          $range = if ($prev) { "$prev..${{ github.ref_name }}" } else { "${{ github.ref_name }}" }
+          $log = git log $range --no-merges --pretty="- %s"
+          $notes = @("## Novidades", "") + $log
+          if ($prev) { $notes += @("", "Comparação: https://github.com/${{ github.repository }}/compare/$prev...${{ github.ref_name }}") }
+          [IO.File]::WriteAllText("$PWD/notes.md", ($notes -join "`n") + "`n")
+
+      - name: Publicar release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist -File).FullName `
+            --title "devvo $env:VERSION" --notes-file notes.md

@@ -4,6 +4,7 @@ use crate::platform::titlebar;
 use crate::ui::commands;
 use crate::ui::prelude::*;
 use crate::ui::terminals::Terminals;
+use crate::ui::tools::{Tools, UsageMap, View, spawn_usage_monitor};
 use crate::ui::views::{PickerState, SwitchRequest};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,7 +26,15 @@ pub(crate) struct Confirm {
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) yes: String,
-    pub(crate) op: Op,
+    pub(crate) op: Confirmed,
+}
+
+/// O que roda quando o usuário confirma.
+#[derive(Clone)]
+pub(crate) enum Confirmed {
+    Git(Op),
+    Docker(crate::domain::docker::Action),
+    Android(crate::domain::android::Action),
 }
 
 pub(crate) struct Toast {
@@ -40,6 +49,8 @@ pub(crate) struct Tree {
     pub(crate) cache: HashMap<PathBuf, Arc<Vec<Entry>>>,
     pub(crate) selected: Option<PathBuf>,
     pub(crate) preview: Option<(PathBuf, Lines)>,
+    /// Rolar a árvore até o selecionado no próximo quadro (ex.: veio do Ctrl+O).
+    pub(crate) scroll_to_selected: bool,
 }
 
 pub struct App {
@@ -72,6 +83,13 @@ pub struct App {
     pub(crate) switcher: PickerState,
     pub(crate) branch_picker: PickerState,
     pub(crate) switch_request: Option<SwitchRequest>,
+
+    pub(crate) view: View,
+    pub(crate) tools: Tools,
+    pub(crate) usage: UsageMap,
+    pub(crate) script_picker: PickerState,
+    pub(crate) file_picker: PickerState,
+    pub(crate) attention_picker: PickerState,
 }
 
 impl App {
@@ -80,6 +98,9 @@ impl App {
         titlebar::style(cc, [0x10, 0x10, 0x10], [0xb0, 0xb0, 0xb0]);
         let (tx, rx) = channel();
         let cfg = Config::load();
+        let tools = Tools::new();
+        let usage = UsageMap::default();
+        spawn_usage_monitor(cc.egui_ctx.clone(), tools.usage_roots.clone(), usage.clone());
         let mut app = Self {
             cfg,
             ctx: cc.egui_ctx.clone(),
@@ -107,6 +128,12 @@ impl App {
             switcher: PickerState::default(),
             branch_picker: PickerState::default(),
             switch_request: None,
+            view: View::Project,
+            tools,
+            usage,
+            script_picker: PickerState::default(),
+            file_picker: PickerState::default(),
+            attention_picker: PickerState::default(),
         };
         if app.cfg.selected.is_none() {
             app.cfg.selected = app.cfg.projects.first().map(|p| p.path.clone());
@@ -197,6 +224,7 @@ impl App {
 
     pub(crate) fn drain(&mut self) {
         while let Ok(m) = self.rx.try_recv() {
+            let Some(m) = self.drain_tool(m) else { continue };
             match m {
                 Msg::Status(p, s) => {
                     self.inflight.remove(&(p.clone(), Job::Status));
@@ -260,6 +288,7 @@ impl App {
                         self.refresh_status(&p);
                     }
                 }
+                _ => {}
             }
         }
     }
@@ -287,6 +316,7 @@ impl App {
         if self.cfg.selected.as_ref() == Some(&path) {
             return;
         }
+        self.view = View::Project;
         self.cfg.selected = Some(path.clone());
         self.sel_change = None;
         self.diff = None;
@@ -381,6 +411,13 @@ impl eframe::App for App {
         if self.terms.reap() {
             ctx.request_repaint();
         }
+        let pids: Vec<u32> = self.terms.sessions.values().flatten().filter_map(|s| s.pid()).collect();
+        if let Ok(mut r) = self.tools.usage_roots.lock() {
+            *r = pids;
+        }
+        if focused {
+            self.poll_tools();
+        }
         for cmd in commands::poll(&ctx) {
             self.run_command(cmd);
         }
@@ -399,13 +436,23 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, LINE)))
             .show(ui, |ui| self.sidebar(ui));
 
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| self.main(ui));
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| match self.view {
+            View::Project => self.main(ui),
+            View::Docker => self.docker_view(ui),
+            View::Android => self.android_view(ui),
+        });
 
         self.confirm_dialog(&ctx);
         self.settings(&ctx);
         self.switcher(&ctx);
         self.branch_picker(&ctx);
         self.switch_dialog(&ctx);
+        self.script_palette(&ctx);
+        self.file_palette(&ctx);
+        self.attention_palette(&ctx);
+        self.grep_dialog(&ctx);
+        self.avd_dialog(&ctx);
+        self.update_dialog(&ctx);
 
         if ctx.input(|i| i.viewport().close_requested()) {
             self.cfg.save();
@@ -421,7 +468,13 @@ impl App {
             Command::Settings => self.settings_open = !self.settings_open,
             Command::PrevProject => self.step_project(-1),
             Command::NextProject => self.step_project(1),
-            Command::Tab(i) => self.tab = Tab::ORDER[i.min(Tab::ORDER.len() - 1)],
+            Command::Tab(i) => {
+                self.view = View::Project;
+                self.tab = Tab::ORDER[i.min(Tab::ORDER.len() - 1)];
+            }
+            Command::Attention => self.attention_picker = PickerState::open(),
+            Command::Docker => self.view = if self.view == View::Docker { View::Project } else { View::Docker },
+            Command::Android => self.view = if self.view == View::Android { View::Project } else { View::Android },
             _ => {}
         }
         let Some(p) = self.cfg.selected.clone() else { return };
@@ -443,6 +496,20 @@ impl App {
             Command::Refresh => {
                 self.load_side(&p);
                 self.tree.cache.clear();
+                self.tools.scripts.remove(&p);
+                self.tools.file_lists.remove(&p);
+            }
+            Command::RunScript => self.script_picker = PickerState::open(),
+            Command::FindFile => {
+                self.load_file_list(&p);
+                self.file_picker = PickerState::open();
+            }
+            Command::FindText => {
+                self.tools.grep.open = true;
+            }
+            Command::Agent => {
+                let a = self.cfg.agent;
+                self.open_agent(a);
             }
             _ => {}
         }

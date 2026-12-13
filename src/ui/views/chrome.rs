@@ -23,6 +23,13 @@ impl App {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some(rel) = &self.tools.update.available {
+                    let label = format!("v{} disponível", rel.version);
+                    if pill(ui, &label, BG, ADDED).on_hover_text("Ver novidades e atualizar").clicked() {
+                        self.tools.update.dialog = true;
+                    }
+                    ui.add_space(8.0);
+                }
                 let n = self.cfg.projects.len();
                 let dirty = self.statuses.values().filter(|s| matches!(s, Ok(s) if !s.files.is_empty())).count();
                 let t = self.terms.total();
@@ -66,7 +73,11 @@ impl App {
         }
         if let Some(op) = go {
             self.confirm = None;
-            self.run_op(op);
+            match op {
+                Confirmed::Git(op) => self.run_op(op),
+                Confirmed::Docker(a) => self.docker_action(a),
+                Confirmed::Android(a) => self.android_action(a),
+            }
         } else if close {
             self.confirm = None;
         }
@@ -99,6 +110,20 @@ impl App {
                         .on_hover_text("Comando usado para abrir arquivos/pastas: code, cursor, zed, notepad…")
                         .changed();
                     ui.end_row();
+                    ui.label(RichText::new("Agente de IA").color(MUTED));
+                    egui::ComboBox::from_id_salt("agent")
+                        .selected_text(self.cfg.agent.label())
+                        .show_ui(ui, |ui| {
+                            for a in crate::domain::agents::Agent::ALL {
+                                let ok = self.tools.agents.contains(&a);
+                                let label =
+                                    if ok { a.label().to_string() } else { format!("{} (não instalado)", a.label()) };
+                                changed |= ui.selectable_value(&mut self.cfg.agent, a, label).changed();
+                            }
+                        })
+                        .response
+                        .on_hover_text("Usado para gerar mensagens de commit e no atalho Ctrl+Shift+I");
+                    ui.end_row();
                     ui.label(RichText::new("Comando rápido").color(MUTED));
                     changed |= ui
                         .add(
@@ -111,17 +136,34 @@ impl App {
                     ui.end_row();
                 });
                 ui.add_space(12.0);
+                ui.label(RichText::new("ATUALIZAÇÕES").font(strong(10.5)).color(FAINT).extra_letter_spacing(0.8));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("devvo {}", crate::platform::update::CURRENT)).font(mono(12.5)));
+                    let u = &self.tools.update;
+                    if u.checking {
+                        ui.add(egui::Spinner::new().size(12.0));
+                    } else if let Some(r) = &u.available {
+                        if ui.button(format!("Atualizar para {}", r.version)).clicked() {
+                            self.tools.update.dialog = true;
+                        }
+                    } else if ui.button("Verificar agora").clicked() {
+                        self.check_update(true);
+                    }
+                });
+                changed |= ui.checkbox(&mut self.cfg.auto_update, "Procurar novas versões automaticamente").changed();
+                ui.add_space(12.0);
                 ui.label(RichText::new("ATALHOS").font(strong(10.5)).color(FAINT).extra_letter_spacing(0.8));
                 ui.add_space(4.0);
                 egui::Grid::new("shortcuts").num_columns(2).spacing([24.0, 4.0]).show(ui, |ui| {
                     let mut seen = Vec::new();
-                    for (cmd, sc, label) in crate::ui::commands::BINDINGS {
+                    for (cmd, _, label) in crate::ui::commands::BINDINGS {
                         if seen.contains(cmd) {
                             continue;
                         }
                         seen.push(*cmd);
                         ui.label(RichText::new(*label).color(MUTED));
-                        ui.label(RichText::new(crate::ui::commands::format_shortcut(sc)).font(mono(12.0)).color(TEXT));
+                        ui.label(RichText::new(crate::ui::commands::all_hints(*cmd)).font(mono(12.0)).color(TEXT));
                         ui.end_row();
                     }
                 });

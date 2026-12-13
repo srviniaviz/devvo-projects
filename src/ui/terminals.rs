@@ -69,17 +69,39 @@ impl Terminals {
         self.active.get(project).copied().unwrap_or(0).min(n.saturating_sub(1))
     }
 
-    /// Remove sessões cujo processo terminou (ex.: `exit`).
+    /// Remove sessões cujo processo terminou (ex.: `exit`), mantendo a aba
+    /// ativa apontando para o mesmo terminal quando possível.
     pub fn reap(&mut self) -> bool {
         let mut changed = false;
-        for list in self.sessions.values_mut() {
-            let before = list.len();
-            list.retain_mut(|s| s.is_alive());
-            changed |= list.len() != before;
+        for (project, list) in self.sessions.iter_mut() {
+            let dead: Vec<usize> = (0..list.len()).filter(|&i| !list[i].is_alive()).collect();
+            for &i in dead.iter().rev() {
+                list.remove(i);
+                let a = self.active.get(project).copied().unwrap_or(0);
+                self.active.insert(project.clone(), active_after_remove(a, i, list.len()));
+                changed = true;
+            }
         }
         self.sessions.retain(|_, v| !v.is_empty());
         changed
     }
+}
+
+/// Aba ativa depois de remover a de índice `removed` (sobraram `remaining`).
+/// Fechar uma aba anterior à ativa não muda qual terminal está à vista.
+pub fn active_after_remove(active: usize, removed: usize, remaining: usize) -> usize {
+    if remaining == 0 {
+        0
+    } else if active > removed {
+        active - 1
+    } else {
+        active.min(remaining - 1)
+    }
+}
+
+/// Próxima aba andando `delta` posições, dando a volta nas pontas.
+pub fn cycle_index(active: usize, delta: i32, n: usize) -> usize {
+    if n == 0 { 0 } else { (active as i64 + delta as i64).rem_euclid(n as i64) as usize }
 }
 
 impl App {
@@ -149,21 +171,19 @@ impl App {
             self.terms.open = false;
             return;
         }
-        // mantém a aba ativa estável: se fechou uma antes dela, anda uma para trás
         let a = self.terms.active.get(&p).copied().unwrap_or(0);
-        let a = if a > i { a - 1 } else { a.min(remaining - 1) };
-        self.terms.active.insert(p, a);
+        self.terms.active.insert(p, active_after_remove(a, i, remaining));
         self.terms.focus = true;
     }
 
     pub(crate) fn cycle_terminal(&mut self, delta: i32) {
         let Some(p) = self.cfg.selected.clone() else { return };
-        let n = self.terms.count(&p) as i32;
+        let n = self.terms.count(&p);
         if n == 0 {
             return;
         }
-        let i = (self.terms.active_index(&p) as i32 + delta).rem_euclid(n);
-        self.terms.active.insert(p, i as usize);
+        let i = cycle_index(self.terms.active_index(&p), delta, n);
+        self.terms.active.insert(p, i);
         self.terms.open = true;
         self.terms.focus = true;
     }
@@ -171,7 +191,25 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::Selection;
+    use super::{Selection, active_after_remove, cycle_index};
+
+    #[test]
+    fn closing_tabs_keeps_the_visible_terminal() {
+        // 4 abas, ativa = 2
+        assert_eq!(active_after_remove(2, 0, 3), 1, "fechou antes: continua no mesmo terminal");
+        assert_eq!(active_after_remove(2, 3, 3), 2, "fechou depois: não muda");
+        assert_eq!(active_after_remove(2, 2, 3), 2, "fechou a ativa: vai para a seguinte");
+        assert_eq!(active_after_remove(3, 3, 3), 2, "fechou a última ativa: vai para a anterior");
+        assert_eq!(active_after_remove(0, 0, 0), 0);
+    }
+
+    #[test]
+    fn cycling_wraps_around() {
+        assert_eq!(cycle_index(2, 1, 3), 0);
+        assert_eq!(cycle_index(0, -1, 3), 2);
+        assert_eq!(cycle_index(1, 1, 3), 2);
+        assert_eq!(cycle_index(0, 1, 0), 0);
+    }
 
     #[test]
     fn selection_is_reading_order_regardless_of_drag_direction() {

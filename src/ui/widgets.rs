@@ -15,9 +15,26 @@ pub(crate) fn elided(p: &Painter, text: &str, font: FontId, color: Color32, max_
     p.layout_job(job)
 }
 
-pub(crate) fn icon_button(ui: &mut Ui, icon: &str, tip: &str) -> Response {
-    ui.add(egui::Button::new(RichText::new(icon).size(14.0).color(MUTED)).frame(false).min_size(vec2(24.0, 24.0)))
-        .on_hover_text(tip)
+/// Botão quadrado só com ícone desenhado; fundo no hover.
+pub(crate) fn icon_button(ui: &mut Ui, icon: Icon, tip: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+    let hot = resp.hovered();
+    if hot {
+        ui.painter().rect_filled(rect, CornerRadius::same(5), HOVER);
+    }
+    paint_icon(ui.painter(), icon, rect.center(), if hot { TEXT } else { MUTED });
+    resp.on_hover_text(tip)
+}
+
+/// Ícone pequeno (escala 0.75) para listas e abas.
+pub(crate) fn small_icon_button(ui: &mut Ui, rect: Rect, id: egui::Id, icon: Icon, tip: &str) -> Response {
+    let resp = ui.interact(rect, id, Sense::click());
+    let hot = resp.hovered();
+    if hot {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), ACCENT_DIM);
+    }
+    paint_icon_scaled(ui.painter(), icon, rect.center(), if hot { TEXT } else { MUTED }, 0.8);
+    resp.on_hover_text(tip)
 }
 
 pub(crate) fn accent_button(ui: &mut Ui, text: &str) -> Response {
@@ -35,15 +52,44 @@ pub(crate) enum Icon {
     Fetch,
     Pull,
     Push,
+    Plus,
+    Close,
+    Refresh,
+    Gear,
+    Collapse,
+    Play,
+    Stop,
+    Spark,
+    Search,
+    Bell,
+    Container,
+    Android,
+    ChevronRight,
+    ChevronDown,
+    Trash,
+    Pencil,
 }
 
 /// Ícones desenhados com traços: nítidos em qualquer escala e sem depender de fonte.
 pub(crate) fn paint_icon(p: &Painter, icon: Icon, c: egui::Pos2, color: Color32) {
+    paint_icon_scaled(p, icon, c, color, 1.0)
+}
+
+pub(crate) fn paint_icon_scaled(p: &Painter, icon: Icon, c: egui::Pos2, color: Color32, k: f32) {
     let s = Stroke::new(1.4, color);
-    let pt = |x: f32, y: f32| pos2(c.x + x, c.y + y);
+    let pt = |x: f32, y: f32| pos2(c.x + x * k, c.y + y * k);
+    let line = |pts: &[(f32, f32)]| egui::Shape::line(pts.iter().map(|&(x, y)| pt(x, y)).collect(), s);
+    let arc = |r: f32, a0: f32, a1: f32| -> Vec<egui::Pos2> {
+        (0..=24).map(|i| a0 + (a1 - a0) * i as f32 / 24.0).map(|a| pt(r * a.cos(), r * a.sin())).collect()
+    };
     match icon {
         Icon::Terminal => {
-            p.rect_stroke(Rect::from_center_size(c, vec2(14.0, 12.0)), CornerRadius::same(2), s, StrokeKind::Middle);
+            p.rect_stroke(
+                Rect::from_center_size(c, vec2(14.0, 12.0) * k),
+                CornerRadius::same(2),
+                s,
+                StrokeKind::Middle,
+            );
             p.line_segment([pt(-4.0, -2.5), pt(-1.5, 0.0)], s);
             p.line_segment([pt(-1.5, 0.0), pt(-4.0, 2.5)], s);
             p.line_segment([pt(0.5, 2.5), pt(4.0, 2.5)], s);
@@ -76,8 +122,8 @@ pub(crate) fn paint_icon(p: &Painter, icon: Icon, c: egui::Pos2, color: Color32)
                 .collect();
             let end = *pts.last().unwrap();
             p.add(egui::Shape::line(pts, s));
-            p.line_segment([end, end + vec2(0.5, -3.5)], s);
-            p.line_segment([end, end + vec2(3.3, 0.8)], s);
+            p.line_segment([end, end + vec2(0.5, -3.5) * k], s);
+            p.line_segment([end, end + vec2(3.3, 0.8) * k], s);
         }
         Icon::Pull => {
             p.line_segment([pt(0.0, -6.0), pt(0.0, 3.0)], s);
@@ -88,6 +134,121 @@ pub(crate) fn paint_icon(p: &Painter, icon: Icon, c: egui::Pos2, color: Color32)
             p.line_segment([pt(0.0, 3.0), pt(0.0, -6.0)], s);
             p.add(egui::Shape::line(vec![pt(-3.5, -2.5), pt(0.0, -6.0), pt(3.5, -2.5)], s));
             p.line_segment([pt(-6.0, 6.0), pt(6.0, 6.0)], s);
+        }
+        Icon::Plus => {
+            p.line_segment([pt(-5.0, 0.0), pt(5.0, 0.0)], s);
+            p.line_segment([pt(0.0, -5.0), pt(0.0, 5.0)], s);
+        }
+        Icon::Close => {
+            p.line_segment([pt(-4.0, -4.0), pt(4.0, 4.0)], s);
+            p.line_segment([pt(4.0, -4.0), pt(-4.0, 4.0)], s);
+        }
+        Icon::Refresh => {
+            let pts = arc(5.5, -0.9, 4.1);
+            let end = *pts.last().unwrap();
+            p.add(egui::Shape::line(pts, s));
+            // ponta de seta tangente ao fim do arco
+            p.add(egui::Shape::line(vec![end + vec2(-3.2, -0.6) * k, end, end + vec2(-0.2, -3.3) * k], s));
+        }
+        Icon::Gear => {
+            p.circle_stroke(c, 2.2 * k, s);
+            let teeth = 8;
+            let pts: Vec<_> = (0..=teeth * 4)
+                .map(|i| {
+                    let a = i as f32 / (teeth * 4) as f32 * std::f32::consts::TAU;
+                    let r = if (i % 4) < 2 { 6.2 } else { 4.6 };
+                    pt(r * a.cos(), r * a.sin())
+                })
+                .collect();
+            p.add(egui::Shape::line(pts, s));
+        }
+        Icon::Collapse => {
+            p.add(line(&[(-4.5, -6.0), (0.0, -2.0), (4.5, -6.0)]));
+            p.add(line(&[(-4.5, 6.0), (0.0, 2.0), (4.5, 6.0)]));
+        }
+        Icon::Play => {
+            let pts = vec![pt(-3.5, -5.5), pt(5.5, 0.0), pt(-3.5, 5.5)];
+            p.add(egui::Shape::convex_polygon(pts, color.gamma_multiply(0.18), s));
+        }
+        Icon::Stop => {
+            p.rect(
+                Rect::from_center_size(c, vec2(9.0, 9.0) * k),
+                CornerRadius::same(2),
+                color.gamma_multiply(0.18),
+                s,
+                StrokeKind::Middle,
+            );
+        }
+        Icon::Spark => {
+            // estrela de 4 pontas com lados côncavos + brilho pequeno
+            let star = |cx: f32, cy: f32, r: f32| -> Vec<egui::Pos2> {
+                let q = r * 0.28;
+                vec![
+                    pt(cx, cy - r),
+                    pt(cx + q, cy - q),
+                    pt(cx + r, cy),
+                    pt(cx + q, cy + q),
+                    pt(cx, cy + r),
+                    pt(cx - q, cy + q),
+                    pt(cx - r, cy),
+                    pt(cx - q, cy - q),
+                    pt(cx, cy - r),
+                ]
+            };
+            p.add(egui::Shape::line(star(-1.0, 1.0, 6.0), s));
+            p.add(egui::Shape::line(star(5.0, -5.0, 2.6), Stroke::new(1.2, color)));
+        }
+        Icon::Search => {
+            p.circle_stroke(pt(-1.5, -1.5), 4.5 * k, s);
+            p.line_segment([pt(1.8, 1.8), pt(6.0, 6.0)], Stroke::new(1.8, color));
+        }
+        Icon::Bell => {
+            let mut pts = arc(4.5, std::f32::consts::PI, std::f32::consts::TAU);
+            for v in &mut pts {
+                v.y -= 1.5 * k;
+            }
+            let mut body = vec![pt(-6.0, 4.0), pt(-4.5, 2.5)];
+            body.push(pt(-4.5, -1.5));
+            body.extend(pts);
+            body.extend([pt(4.5, 2.5), pt(6.0, 4.0), pt(-6.0, 4.0)]);
+            p.add(egui::Shape::line(body, s));
+            p.line_segment([pt(-1.6, 6.3), pt(1.6, 6.3)], s);
+        }
+        Icon::Container => {
+            // caixa isométrica (container)
+            p.add(line(&[(0.0, -6.5), (6.0, -3.2), (6.0, 3.2), (0.0, 6.5), (-6.0, 3.2), (-6.0, -3.2), (0.0, -6.5)]));
+            p.add(line(&[(-6.0, -3.2), (0.0, 0.1), (6.0, -3.2)]));
+            p.line_segment([pt(0.0, 0.1), pt(0.0, 6.5)], s);
+        }
+        Icon::Android => {
+            // cabeça do robô: semicírculo, antenas e olhos
+            let mut head = arc(6.0, std::f32::consts::PI, std::f32::consts::TAU);
+            for v in &mut head {
+                v.y += 3.0 * k;
+            }
+            head.push(head[0]);
+            p.add(egui::Shape::line(head, s));
+            p.line_segment([pt(-3.2, -2.0), pt(-5.0, -5.5)], s);
+            p.line_segment([pt(3.2, -2.0), pt(5.0, -5.5)], s);
+            p.circle_filled(pt(-2.3, 0.6), 0.9 * k, color);
+            p.circle_filled(pt(2.3, 0.6), 0.9 * k, color);
+        }
+        Icon::ChevronRight => {
+            p.add(line(&[(-1.5, -4.0), (2.5, 0.0), (-1.5, 4.0)]));
+        }
+        Icon::ChevronDown => {
+            p.add(line(&[(-4.0, -1.5), (0.0, 2.5), (4.0, -1.5)]));
+        }
+        Icon::Trash => {
+            p.line_segment([pt(-6.0, -4.0), pt(6.0, -4.0)], s);
+            p.add(line(&[(-2.0, -4.0), (-2.0, -6.0), (2.0, -6.0), (2.0, -4.0)]));
+            p.add(line(&[(-4.5, -4.0), (-3.6, 6.0), (3.6, 6.0), (4.5, -4.0)]));
+            p.line_segment([pt(-1.2, -1.5), pt(-1.0, 3.5)], s);
+            p.line_segment([pt(1.2, -1.5), pt(1.0, 3.5)], s);
+        }
+        Icon::Pencil => {
+            p.add(line(&[(-5.5, 5.5), (-5.0, 2.5), (3.0, -5.5), (5.5, -3.0), (-2.5, 5.0), (-5.5, 5.5)]));
+            p.line_segment([pt(1.0, -3.5), pt(3.5, -1.0)], s);
         }
     }
 }
@@ -267,4 +428,33 @@ pub(crate) fn code_view(ui: &mut Ui, lines: &[String], numbers: bool, conflict: 
             ui.painter().galley(pos2(rect.left() + gutter + 12.0, rect.center().y - g.size().y / 2.0), g, fg);
         }
     });
+}
+
+/// Ícone de arquivo: folha com canto dobrado e um traço colorido pelo tipo.
+pub(crate) fn paint_file_icon(p: &Painter, name: &str, c: egui::Pos2, dim: bool) {
+    let ext = name.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default();
+    let tint = match ext.as_str() {
+        "rs" => Color32::from_rgb(0xde, 0x8a, 0x5a),
+        "ts" | "tsx" => Color32::from_rgb(0x4f, 0x9c, 0xe8),
+        "js" | "jsx" | "mjs" | "cjs" => Color32::from_rgb(0xe8, 0xd0, 0x4f),
+        "json" | "yaml" | "yml" | "toml" | "ini" | "env" => Color32::from_rgb(0xa8, 0x8c, 0xd8),
+        "md" | "txt" => Color32::from_rgb(0x9a, 0xa4, 0xb0),
+        "css" | "scss" | "html" => Color32::from_rgb(0xd8, 0x6a, 0x9a),
+        "py" => Color32::from_rgb(0x5f, 0xa8, 0xd8),
+        "go" => Color32::from_rgb(0x5a, 0xc8, 0xd8),
+        "cs" | "java" | "kt" => Color32::from_rgb(0x8a, 0xc0, 0x6a),
+        "lock" => FAINT,
+        _ => MUTED,
+    };
+    let base = if dim { FAINT } else { Color32::from_rgb(0x8a, 0x8a, 0x8a) };
+    let s = Stroke::new(1.1, base);
+    let pt = |x: f32, y: f32| pos2(c.x + x, c.y + y);
+    p.add(egui::Shape::line(
+        vec![pt(-3.8, -5.5), pt(1.5, -5.5), pt(4.0, -3.0), pt(4.0, 5.5), pt(-3.8, 5.5), pt(-3.8, -5.5)],
+        s,
+    ));
+    p.add(egui::Shape::line(vec![pt(1.5, -5.5), pt(1.5, -3.0), pt(4.0, -3.0)], s));
+    let t = if dim { tint.gamma_multiply(0.5) } else { tint };
+    p.line_segment([pt(-2.0, 1.0), pt(2.2, 1.0)], Stroke::new(1.6, t));
+    p.line_segment([pt(-2.0, 3.3), pt(0.8, 3.3)], Stroke::new(1.2, t.gamma_multiply(0.7)));
 }

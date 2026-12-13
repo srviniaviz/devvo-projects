@@ -60,3 +60,32 @@ fn exit_is_detected() {
     }
     assert!(!s.is_alive());
 }
+
+#[test]
+fn several_terminals_run_independently() {
+    let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let sessions: Vec<Session> = dirs
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            std::fs::write(d.path().join(format!("so-no-{i}.txt")), "").unwrap();
+            Session::spawn(i as u64, d.path(), Path::new("cmd.exe"), &["/Q".into()], "cmd".into(), || {}).unwrap()
+        })
+        .collect();
+    for (i, s) in sessions.iter().enumerate() {
+        s.write(format!("echo terminal-{i}\rdir /b\r").as_bytes());
+    }
+    for (i, s) in sessions.iter().enumerate() {
+        assert!(wait_for(s, &format!("terminal-{i}")), "tela {i}:\n{}", s.text());
+        assert!(wait_for(s, &format!("so-no-{i}.txt")), "tela {i}:\n{}", s.text());
+        for j in (0..sessions.len()).filter(|&j| j != i) {
+            assert!(!s.text().contains(&format!("so-no-{j}.txt")), "saída de um terminal vazou para outro");
+        }
+    }
+    // fechar um não afeta os outros
+    let mut sessions = sessions;
+    drop(sessions.remove(1));
+    sessions[1].write(b"echo ainda-vivo\r");
+    assert!(wait_for(&sessions[1], "ainda-vivo"));
+    assert!(sessions[0].is_alive());
+}

@@ -1,5 +1,8 @@
 //! Barra lateral: lista de projetos, filtro e ações de adicionar/escanear.
 
+use crate::domain::attention;
+use crate::domain::docker::human_bytes;
+use crate::ui::commands::hint;
 use crate::ui::prelude::*;
 
 impl App {
@@ -13,11 +16,25 @@ impl App {
             ui.label(RichText::new("devvo").font(strong(16.0)).color(TEXT));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(10.0);
-                if icon_button(ui, "⚙", "Configurações").clicked() {
+                if icon_button(ui, Icon::Gear, &format!("Configurações ({})", hint(Command::Settings))).clicked() {
                     self.settings_open = !self.settings_open;
                 }
-                if icon_button(ui, "⟳", "Atualizar todos (F5 atualiza o atual)").clicked() {
+                if icon_button(ui, Icon::Refresh, "Atualizar todos (F5 atualiza o atual)").clicked() {
                     self.refresh_all();
+                }
+                let pending =
+                    self.statuses.values().filter(|s| matches!(s, Ok(s) if !attention::issues(s).is_empty())).count();
+                let r = icon_button(
+                    ui,
+                    Icon::Bell,
+                    &format!("{pending} projeto(s) precisam de atenção ({})", hint(Command::Attention)),
+                );
+                if pending > 0 {
+                    let c = r.rect.right_top() + vec2(-6.0, 6.0);
+                    ui.painter().circle_filled(c, 3.5, MODIFIED);
+                }
+                if r.clicked() {
+                    self.run_command(Command::Attention);
                 }
             });
         });
@@ -38,6 +55,8 @@ impl App {
             .frame(egui::Frame::new().inner_margin(Margin::symmetric(12, 10)))
             .show_separator_line(true)
             .show(ui, |ui| {
+                self.system_section(ui);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
                         .button("+ Adicionar")
@@ -87,7 +106,7 @@ impl App {
                     ui.add_space(4.0);
                     section_label(ui, "PROJETOS", None);
                 }
-                let sel = self.cfg.selected.as_ref() == Some(&p.path);
+                let sel = self.view == View::Project && self.cfg.selected.as_ref() == Some(&p.path);
                 let resp = self.project_row(ui, p, sel);
                 if resp.clicked() {
                     select = Some(p.path.clone());
@@ -144,6 +163,62 @@ impl App {
                 }
             }
             self.cfg.save();
+        }
+    }
+
+    /// Atalhos para as telas globais: Docker e emuladores Android.
+    fn system_section(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new("SISTEMA").font(strong(10.5)).color(FAINT).extra_letter_spacing(0.8));
+        ui.add_space(2.0);
+        let docker = match &self.tools.docker {
+            Some(Ok(s)) if s.running() > 0 => {
+                let mem = s.mem();
+                if mem > 0 {
+                    format!("{} rodando · {}", s.running(), human_bytes(mem))
+                } else {
+                    format!("{} rodando", s.running())
+                }
+            }
+            Some(Ok(_)) => "nada rodando".into(),
+            Some(Err(_)) => "indisponível".into(),
+            None => "…".into(),
+        };
+        let android = match &self.tools.android {
+            Some(Ok(s)) => {
+                let on = s.avds.iter().filter(|a| a.running()).count();
+                if on > 0 {
+                    format!("{on} ligado(s) · {} AVDs", s.avds.len())
+                } else {
+                    format!("{} AVDs", s.avds.len())
+                }
+            }
+            Some(Err(_)) => "SDK não encontrado".into(),
+            None => "…".into(),
+        };
+        let rows = [
+            (View::Docker, Icon::Container, "Docker", docker, Command::Docker),
+            (View::Android, Icon::Android, "Emuladores", android, Command::Android),
+        ];
+        for (view, icon, title, sub, cmd) in rows {
+            let active = self.view == view;
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+            let p = ui.painter();
+            if active {
+                p.rect_filled(rect, CornerRadius::same(5), SELECTED);
+            } else if resp.hovered() {
+                p.rect_filled(rect, CornerRadius::same(5), HOVER);
+            }
+            let cy = rect.center().y;
+            let color = if active || resp.hovered() { TEXT } else { MUTED };
+            paint_icon_scaled(p, icon, pos2(rect.left() + 13.0, cy), color, 0.85);
+            let tg = p.layout_no_wrap(title.to_string(), ui_font(13.0), color);
+            let tw = tg.size().x;
+            p.galley(pos2(rect.left() + 30.0, cy - tg.size().y / 2.0), tg, color);
+            let sg = elided(p, &sub, mono(11.0), FAINT, rect.right() - rect.left() - 30.0 - tw - 18.0);
+            p.galley(pos2(rect.right() - 6.0 - sg.size().x, cy - sg.size().y / 2.0), sg, FAINT);
+            if resp.on_hover_text(hint(cmd)).clicked() {
+                self.view = if active { View::Project } else { view };
+            }
         }
     }
 

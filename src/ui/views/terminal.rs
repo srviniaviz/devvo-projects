@@ -1,5 +1,8 @@
 //! Painel do terminal embutido: abas de sessões e a grade de caracteres.
 
+use crate::domain::docker::human_bytes;
+use crate::domain::links::{self, Link};
+use crate::platform::procstat::Usage;
 use crate::terminal::{Session, input, palette};
 use crate::ui::commands;
 use crate::ui::prelude::*;
@@ -27,10 +30,22 @@ impl App {
 
     fn terminal_tabs(&mut self, ui: &mut Ui, project: &Project) {
         let active = self.terms.active_index(&project.path);
-        let labels: Vec<String> = self.terms.sessions[&project.path]
+        let usage = self.usage.lock().map(|u| u.clone()).unwrap_or_default();
+        let tabs: Vec<(String, Option<Usage>)> = self.terms.sessions[&project.path]
             .iter()
-            .map(|s| s.title().map(|t| short_title(&t)).unwrap_or_else(|| s.label.clone()))
+            .enumerate()
+            // numera as abas: vários terminais do mesmo shell teriam o mesmo nome
+            .map(|(i, s)| {
+                let label =
+                    format!("{}  {}", i + 1, s.title().map(|t| short_title(&t)).unwrap_or_else(|| s.label.clone()));
+                (label, s.pid().and_then(|p| usage.get(&p).copied()))
+            })
             .collect();
+        let total = tabs.iter().filter_map(|t| t.1).fold(Usage::default(), |a, b| Usage {
+            cpu: a.cpu + b.cpu,
+            mem: a.mem + b.mem,
+            processes: a.processes + b.processes,
+        });
         let mut select = None;
         let mut close = None;
         egui::Frame::new().fill(BG).inner_margin(Margin { left: 10, right: 8, top: 0, bottom: 0 }).show(ui, |ui| {
@@ -39,22 +54,31 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.label(RichText::new("TERMINAL").font(strong(10.5)).color(FAINT).extra_letter_spacing(0.8));
                 ui.add_space(8.0);
-                for (i, label) in labels.iter().enumerate() {
-                    let (tab, x) = term_tab(ui, label, i == active);
+                for (i, (label, u)) in tabs.iter().enumerate() {
+                    let (tab, x) = term_tab(ui, label, u.as_ref(), i == active);
                     if x {
                         close = Some(i);
                     } else if tab.clicked() {
                         select = Some(i);
                     }
                 }
-                if icon_button(ui, "+", &format!("Novo terminal ({})", commands::hint(Command::NewTerminal))).clicked()
+                if icon_button(ui, Icon::Plus, &format!("Novo terminal ({})", commands::hint(Command::NewTerminal)))
+                    .clicked()
                 {
                     self.new_terminal(self.cfg.shell, None, None);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_button(ui, "×", &format!("Ocultar ({})", commands::hint(Command::ToggleTerminal))).clicked()
+                    if icon_button(ui, Icon::ChevronDown, &format!("Ocultar ({})", commands::hint(Command::ToggleTerminal)))
+                        .clicked()
                     {
                         self.terms.open = false;
+                    }
+                    if total.processes > 0 {
+                        ui.add_space(6.0);
+                        usage_meter(ui, &total).on_hover_text(format!(
+                            "Todos os terminais deste projeto e o que roda dentro deles\n{} processo(s)\nCPU em % da máquina toda",
+                            total.processes
+                        ));
                     }
                 });
             });
@@ -75,9 +99,39 @@ impl App {
         let Some(session) = list.get_mut(idx) else { return };
         let focus = std::mem::take(&mut self.terms.focus);
         let out = terminal_grid(ui, session, focus, &mut self.terms.selection, &mut self.terms.scroll_acc);
+        let cwd = session.cwd.clone();
+        let title = session.title();
         if let Some(text) = out.copied {
             ui.ctx().copy_text(text);
             self.toast("copiado", false);
+        }
+        match out.link {
+            Some(Link::Url(u)) => {
+                let r = process::open_url(&u);
+                self.sys(r);
+            }
+            Some(Link::File { path, line, col }) => {
+                // relativo a: pasta mostrada no título do shell, pasta onde abriu, raiz do projeto
+                let mut bases: Vec<PathBuf> = vec![];
+                if let Some(t) = title.map(PathBuf::from).filter(|t| t.is_dir()) {
+                    bases.push(t);
+                }
+                bases.extend([cwd, project.path.clone()]);
+                let rel = path.trim_start_matches("./").replace('/', "\\");
+                let found = if Path::new(&rel).is_absolute() {
+                    Some(PathBuf::from(&rel)).filter(|p| p.exists())
+                } else {
+                    bases.iter().map(|b| b.join(&rel)).find(|p| p.exists())
+                };
+                match found {
+                    Some(f) => {
+                        let r = process::open_editor_at(&self.cfg.editor, &f, line, col);
+                        self.sys(r);
+                    }
+                    None => self.toast(format!("arquivo não encontrado: {path}"), true),
+                }
+            }
+            None => {}
         }
     }
 }
@@ -88,32 +142,55 @@ fn short_title(t: &str) -> String {
     if t.chars().count() > 24 { format!("{}…", t.chars().take(23).collect::<String>()) } else { t.to_string() }
 }
 
+/// CPU e memória compactos: "▮ 3%  412 MB".
+fn usage_meter(ui: &mut Ui, u: &Usage) -> Response {
+    let text = format!("CPU {:.0}%   RAM {}", u.cpu, human_bytes(u.mem));
+    ui.label(RichText::new(text).font(mono(11.0)).color(if u.cpu >= 50.0 { MODIFIED } else { FAINT }))
+}
+
 /// Aba de sessão. Retorna (resposta, clicou no ×).
-fn term_tab(ui: &mut Ui, label: &str, active: bool) -> (Response, bool) {
+fn term_tab(ui: &mut Ui, label: &str, usage: Option<&Usage>, active: bool) -> (Response, bool) {
     let color = if active { TEXT } else { MUTED };
     let g = ui.painter().layout_no_wrap(label.to_string(), ui_font(12.5), color);
-    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 40.0, 32.0), Sense::click());
+    let ug = usage.map(|u| ui.painter().layout_no_wrap(human_bytes(u.mem), mono(10.5), FAINT));
+    let uw = ug.as_ref().map_or(0.0, |u| u.size().x + 10.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + uw + 40.0, 32.0), Sense::click());
     let p = ui.painter();
     if active {
         p.rect_filled(rect.shrink2(vec2(0.0, 4.0)), CornerRadius::same(5), SELECTED);
     } else if resp.hovered() {
         p.rect_filled(rect.shrink2(vec2(0.0, 4.0)), CornerRadius::same(5), HOVER);
     }
+    let gw = g.size().x;
     p.galley(pos2(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, color);
+    if let Some(ug) = ug {
+        p.galley(pos2(rect.left() + 10.0 + gw + 8.0, rect.center().y - ug.size().y / 2.0 + 1.0), ug, FAINT);
+    }
     let xr = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(16.0, 16.0));
     let x = ui.interact(xr, resp.id.with("x"), Sense::click());
     if active || resp.hovered() || x.hovered() {
         if x.hovered() {
             p.rect_filled(xr, CornerRadius::same(3), ACCENT_DIM);
         }
-        p.text(xr.center(), Align2::CENTER_CENTER, "×", ui_font(13.0), if x.hovered() { TEXT } else { FAINT });
+        paint_icon_scaled(p, Icon::Close, xr.center(), if x.hovered() { TEXT } else { FAINT }, 0.75);
     }
     let closed = x.clicked() || resp.middle_clicked();
+    let resp = match usage {
+        Some(u) => resp.on_hover_text(format!(
+            "CPU {:.1}%  ·  RAM {}  ·  {} processo(s)",
+            u.cpu,
+            human_bytes(u.mem),
+            u.processes
+        )),
+        None => resp,
+    };
     (resp, closed)
 }
 
 pub(crate) struct GridOutput {
     pub copied: Option<String>,
+    /// Ctrl+clique num caminho ou endereço.
+    pub link: Option<Link>,
 }
 
 /// Desenha a tela do terminal, redimensiona o PTY para caber e encaminha teclado/mouse.
@@ -150,6 +227,7 @@ fn terminal_grid(
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
     }
+    let mut out = GridOutput { copied: None, link: None };
 
     let cell_at = |p: egui::Pos2| -> (u16, u16) {
         let c = ((p.x - inner.left()) / cw).floor().clamp(0.0, cols as f32 - 1.0) as u16;
@@ -189,8 +267,25 @@ fn terminal_grid(
         }
     }
 
+    // Ctrl + mouse sobre caminho/URL: sublinha e abre no clique
+    let mut link_hl = None;
+    if ui.input(|i| i.modifiers.command)
+        && let Some(pos) = resp.hover_pos()
+    {
+        let (r, c) = cell_at(pos);
+        let line = s.with_screen(|sc| sc.contents_between(r, 0, r, cols));
+        if let Some((tok, range)) = links::token_at(&line, c as usize)
+            && let Some(link) = links::parse(&tok)
+        {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            link_hl = Some((r, range));
+            if resp.clicked() {
+                out.link = Some(link);
+            }
+        }
+    }
+
     // teclado
-    let mut out = GridOutput { copied: None };
     if focused {
         let (events, app_cursor, bracketed) = (
             ui.input(|i| i.events.clone()),
@@ -227,6 +322,12 @@ fn terminal_grid(
     }
 
     paint_screen(ui, s, inner, cw, ch, focused, sel.as_ref(), &font);
+    if let Some((r, range)) = link_hl {
+        let y = inner.top() + (r as f32 + 1.0) * ch - 1.5;
+        let x0 = inner.left() + range.start as f32 * cw;
+        let x1 = inner.left() + range.end as f32 * cw;
+        ui.painter().hline(x0..=x1, y, Stroke::new(1.0, Color32::from_rgb(0x7a, 0xb7, 0xff)));
+    }
     out
 }
 

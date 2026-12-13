@@ -177,6 +177,62 @@ impl App {
                     let r = process::open_explorer(&dir);
                     self.sys(r);
                 }
+                vsep(ui);
+                // agentes de IA instalados (Claude Code, Codex, Antigravity, Gemini)
+                let ai = ghost_button(ui, Icon::Spark, "IA", None)
+                    .on_hover_text(format!("Abrir um agente num terminal · {}", hint(Command::Agent)));
+                egui::Popup::menu(&ai).show(|ui| {
+                    ui.set_min_width(220.0);
+                    ui.label(RichText::new("Abrir num terminal novo").color(FAINT).small());
+                    if self.tools.agents.is_empty() {
+                        ui.label(
+                            RichText::new("Nenhuma CLI encontrada no PATH\n(claude, codex, agy, gemini)").color(MUTED),
+                        );
+                    }
+                    for a in self.tools.agents.clone() {
+                        let star = if a == self.cfg.agent { "  ·  padrão" } else { "" };
+                        if ui
+                            .button(format!("{}{star}", a.label()))
+                            .on_hover_text(format!("roda `{}`", a.command()))
+                            .clicked()
+                        {
+                            self.open_agent(a);
+                            ui.close();
+                        }
+                    }
+                });
+                let scripts = self.project_scripts(&dir);
+                let sb = ghost_button(ui, Icon::Play, "Scripts", None)
+                    .on_hover_text(format!("Rodar um script do projeto · {}", hint(Command::RunScript)));
+                egui::Popup::menu(&sb).show(|ui| {
+                    ui.set_min_width(260.0);
+                    if scripts.is_empty() {
+                        ui.label(RichText::new("Nenhum script encontrado").color(MUTED));
+                        ui.label(
+                            RichText::new(
+                                "Procuro em package.json, Cargo.toml, go.mod,\nMakefile, docker compose e .NET",
+                            )
+                            .color(FAINT)
+                            .small(),
+                        );
+                    }
+                    let mut last = "";
+                    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                        for s in scripts.iter() {
+                            if s.source != last {
+                                if !last.is_empty() {
+                                    ui.separator();
+                                }
+                                ui.label(RichText::new(s.source).color(FAINT).small());
+                                last = s.source;
+                            }
+                            if ui.button(RichText::new(&s.name).font(mono(12.5))).on_hover_text(&s.command).clicked() {
+                                self.run_script(s);
+                                ui.close();
+                            }
+                        }
+                    });
+                });
                 // terminal embutido + seta com outros shells e a opção externa
                 let quick = self.cfg.quick_command.trim().to_string();
                 let more = chevron_button(ui).on_hover_text("Mais opções de terminal");
@@ -189,7 +245,10 @@ impl App {
                             ui.close();
                         }
                     }
-                    if !quick.is_empty() && ui.button(format!("Rodar `{quick}`")).clicked() {
+                    if !quick.is_empty()
+                        && !self.tools.agents.iter().any(|a| a.command() == quick)
+                        && ui.button(format!("Rodar `{quick}`")).clicked()
+                    {
                         self.new_terminal(self.cfg.shell, None, Some(quick.clone()));
                         ui.close();
                     }
@@ -240,7 +299,7 @@ impl App {
                                     "Volta o repositório ao estado anterior. Resoluções feitas até aqui serão perdidas."
                                         .into(),
                                 yes: "Abortar".into(),
-                                op: Op::Abort(op),
+                                op: Confirmed::Git(Op::Abort(op)),
                             });
                         }
                         let can = conflicts == 0;

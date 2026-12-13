@@ -179,6 +179,48 @@ impl App {
                 .margin(Margin::symmetric(8, 6)),
         );
         let ctrl_enter = resp.has_focus() && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter));
+        // gerar a mensagem com o agente de IA escolhido
+        let agent = self.cfg.agent;
+        let installed = self.tools.agents.contains(&agent);
+        ui.horizontal(|ui| {
+            let busy = self.tools.generating_commit;
+            let can = staged > 0 && installed && !busy;
+            let label = if busy { "gerando…".to_string() } else { format!("Gerar com {}", agent.label()) };
+            let tip = if !installed {
+                format!("`{}` não encontrado no PATH", agent.command())
+            } else if staged == 0 {
+                "Prepare (stage) arquivos primeiro".to_string()
+            } else {
+                "Lê o diff preparado e escreve a mensagem no estilo dos commits recentes".to_string()
+            };
+            let b = ui.add_enabled(can, egui::Button::new(RichText::new(label).small()).frame(false));
+            let r = ui.painter().clone();
+            paint_icon_scaled(
+                &r,
+                Icon::Spark,
+                b.rect.left_center() - vec2(8.0, 0.0),
+                if can { ACCENT } else { FAINT },
+                0.7,
+            );
+            if b.on_hover_text(tip).on_disabled_hover_text("").clicked() {
+                self.generate_commit_message();
+            }
+            if busy {
+                ui.add(egui::Spinner::new().size(11.0));
+            }
+            if self.tools.agents.len() > 1 {
+                let more = chevron_button(ui).on_hover_text("Escolher agente");
+                egui::Popup::menu(&more).show(|ui| {
+                    for a in self.tools.agents.clone() {
+                        if ui.selectable_label(a == self.cfg.agent, a.label()).clicked() {
+                            self.cfg.agent = a;
+                            self.cfg.save();
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let can = staged > 0 && !self.commit_msg.trim().is_empty() && st.count(Area::Conflict) == 0;

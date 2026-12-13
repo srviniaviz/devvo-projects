@@ -23,6 +23,13 @@ pub enum Command {
     NextProject,
     Tab(usize),
     Settings,
+    RunScript,
+    FindFile,
+    FindText,
+    Attention,
+    Agent,
+    Docker,
+    Android,
 }
 
 const CTRL: Modifiers = Modifiers::COMMAND;
@@ -31,13 +38,27 @@ const CTRL_SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::COMMAND };
 /// (comando, atalho, descrição). Os com Shift vêm antes: o egui casa atalhos
 /// "logicamente", e Ctrl+T também aceitaria Ctrl+Shift+T.
 pub const BINDINGS: &[(Command, KeyboardShortcut, &str)] = &[
+    // Ctrl+Shift+' abre um terminal novo a cada vez (como Ctrl+Shift+` no VS Code).
+    // No ABNT2 essa tecla fica onde o ` do teclado americano fica e, com Shift,
+    // vira `"`, que o egui reporta pela posição física (Backtick). Os dois
+    // registros cobrem ABNT2, US e US-Internacional.
+    (Command::NewTerminal, KeyboardShortcut::new(CTRL_SHIFT, Key::Quote), "Novo terminal"),
+    (Command::NewTerminal, KeyboardShortcut::new(CTRL_SHIFT, Key::Backtick), "Novo terminal"),
     (Command::NewTerminal, KeyboardShortcut::new(CTRL_SHIFT, Key::T), "Novo terminal"),
     (Command::CloseTerminal, KeyboardShortcut::new(CTRL_SHIFT, Key::W), "Fechar terminal"),
     (Command::ExternalTerminal, KeyboardShortcut::new(CTRL_SHIFT, Key::X), "Terminal externo"),
     (Command::Explorer, KeyboardShortcut::new(CTRL_SHIFT, Key::E), "Abrir no Explorer"),
     (Command::Editor, KeyboardShortcut::new(CTRL_SHIFT, Key::O), "Abrir no editor"),
     (Command::SwitchBranch, KeyboardShortcut::new(CTRL_SHIFT, Key::B), "Trocar de branch"),
+    (Command::RunScript, KeyboardShortcut::new(CTRL_SHIFT, Key::R), "Rodar script do projeto"),
+    (Command::FindText, KeyboardShortcut::new(CTRL_SHIFT, Key::F), "Buscar texto no projeto"),
+    (Command::Attention, KeyboardShortcut::new(CTRL_SHIFT, Key::A), "O que precisa de atenção"),
+    (Command::Agent, KeyboardShortcut::new(CTRL_SHIFT, Key::I), "Abrir agente de IA"),
+    (Command::Docker, KeyboardShortcut::new(CTRL_SHIFT, Key::D), "Docker"),
+    (Command::Android, KeyboardShortcut::new(CTRL_SHIFT, Key::M), "Emuladores Android"),
     (Command::QuickSwitch, KeyboardShortcut::new(CTRL, Key::P), "Trocar de projeto"),
+    (Command::FindFile, KeyboardShortcut::new(CTRL, Key::O), "Abrir arquivo (busca por nome)"),
+    (Command::ToggleTerminal, KeyboardShortcut::new(CTRL, Key::Quote), "Mostrar/ocultar terminal"),
     (Command::ToggleTerminal, KeyboardShortcut::new(CTRL, Key::Backtick), "Mostrar/ocultar terminal"),
     (Command::ToggleTerminal, KeyboardShortcut::new(CTRL, Key::J), "Mostrar/ocultar terminal"),
     (Command::NextTerminal, KeyboardShortcut::new(CTRL, Key::PageDown), "Próximo terminal"),
@@ -62,6 +83,11 @@ pub fn hint(cmd: Command) -> String {
     BINDINGS.iter().find(|(c, _, _)| *c == cmd).map(|(_, s, _)| format_shortcut(s)).unwrap_or_default()
 }
 
+/// Todos os atalhos de um comando, ex.: "Ctrl+Shift+' · Ctrl+Shift+T".
+pub fn all_hints(cmd: Command) -> String {
+    BINDINGS.iter().filter(|(c, _, _)| *c == cmd).map(|(_, s, _)| format_shortcut(s)).collect::<Vec<_>>().join("  ·  ")
+}
+
 pub fn format_shortcut(s: &KeyboardShortcut) -> String {
     let mut parts = vec![];
     if s.modifiers.ctrl || s.modifiers.command {
@@ -79,6 +105,7 @@ pub fn format_shortcut(s: &KeyboardShortcut) -> String {
         Key::PageUp => "PgUp",
         Key::PageDown => "PgDn",
         Key::Backtick => "`",
+        Key::Quote => "'",
         Key::Comma => ",",
         k => k.symbol_or_name(),
     };
@@ -114,8 +141,19 @@ mod tests {
     }
 
     #[test]
+    fn terminal_keys_work_on_abnt2_and_us_layouts() {
+        let has =
+            |cmd, m: Modifiers, k| BINDINGS.iter().any(|(c, s, _)| *c == cmd && s.modifiers == m && s.logical_key == k);
+        for k in [Key::Quote, Key::Backtick] {
+            assert!(has(Command::NewTerminal, CTRL_SHIFT, k));
+            assert!(has(Command::ToggleTerminal, CTRL, k));
+        }
+    }
+
+    #[test]
     fn formats() {
-        assert_eq!(hint(Command::NewTerminal), "Ctrl+Shift+T");
+        assert_eq!(hint(Command::NewTerminal), "Ctrl+Shift+'");
+        assert_eq!(hint(Command::ToggleTerminal), "Ctrl+'");
         assert_eq!(hint(Command::NextProject), "Alt+↓");
         assert_eq!(hint(Command::Refresh), "F5");
     }

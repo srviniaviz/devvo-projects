@@ -55,7 +55,7 @@ pub fn powershell_exe() -> &'static str {
 }
 
 fn which(exe: &str) -> bool {
-    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file())).unwrap_or(false)
+    super::process::resolve(exe).is_some()
 }
 
 /// Abre um terminal no diretório. `command` opcional roda logo ao abrir (ex.: `claude`).

@@ -3,7 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::domain::android::{self, DeviceProfile};
+use crate::domain::docker::Snapshot;
 use crate::domain::git::{Area, BranchList, Commit, Status};
+use crate::domain::search::Match;
 
 pub(crate) type Shared<T> = Result<Arc<T>, String>;
 
@@ -13,6 +16,17 @@ pub(crate) enum Msg {
     Log(PathBuf, Shared<Vec<Commit>>),
     Diff(DiffKey, Result<Arc<Vec<String>>, String>),
     Op(PathBuf, String, Result<String, String>),
+    CommitMessage(PathBuf, Result<String, String>),
+    FileList(PathBuf, Arc<Vec<String>>),
+    Grep(u64, Result<Vec<Match>, String>),
+    Docker(Shared<Snapshot>),
+    Android(Shared<android::State>),
+    Profiles(Shared<Vec<DeviceProfile>>),
+    /// Resultado de uma ação de Docker/Android (o `Job` diz qual recarregar).
+    Tool(Job, Result<String, String>),
+    /// (verificação pedida pelo usuário?, resultado)
+    UpdateChecked(bool, Result<Option<crate::platform::update::Release>, String>),
+    UpdateDownloaded(Result<PathBuf, String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,6 +35,13 @@ pub(crate) enum Job {
     Branches,
     Log,
     Op,
+    CommitMsg,
+    FileList,
+    Docker,
+    Android,
+    Profiles,
+    Tool,
+    Update,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]

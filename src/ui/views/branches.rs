@@ -79,7 +79,7 @@ impl App {
                                            e não dá para desfazer."
                                             .into(),
                                     yes: "Descartar".into(),
-                                    op: Op::DropSaved(b.name.clone()),
+                                    op: Confirmed::Git(Op::DropSaved(b.name.clone())),
                                 });
                                 ui.close();
                             }
@@ -98,7 +98,7 @@ impl App {
                                 body: "Usa `git branch -d`: o git recusa se ela tiver commits que não foram mesclados."
                                     .into(),
                                 yes: "Excluir".into(),
-                                op: Op::DeleteBranch(b.name.clone()),
+                                op: Confirmed::Git(Op::DeleteBranch(b.name.clone())),
                             });
                             ui.close();
                         }

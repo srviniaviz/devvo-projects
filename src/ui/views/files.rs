@@ -61,16 +61,31 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("{} itens visíveis", rows.len())).color(FAINT).small());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_button(ui, "⟳", "Recarregar").clicked() {
+                        if icon_button(ui, Icon::Refresh, "Recarregar").clicked() {
                             self.tree.cache.clear();
                         }
-                        if icon_button(ui, "⊟", "Recolher tudo").clicked() {
+                        if icon_button(
+                            ui,
+                            Icon::Search,
+                            &format!("Buscar arquivo ({})", crate::ui::commands::hint(Command::FindFile)),
+                        )
+                        .clicked()
+                        {
+                            self.run_command(Command::FindFile);
+                        }
+                        if icon_button(ui, Icon::Collapse, "Recolher tudo").clicked() {
                             self.tree.expanded.clear();
                         }
                     });
                 });
                 let row_h = 24.0;
-                egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, row_h, rows.len(), |ui, range| {
+                let mut area = egui::ScrollArea::vertical().auto_shrink(false);
+                if std::mem::take(&mut self.tree.scroll_to_selected)
+                    && let Some(i) = rows.iter().position(|(_, e)| Some(&e.path) == self.tree.selected.as_ref())
+                {
+                    area = area.vertical_scroll_offset((i as f32 * row_h - 120.0).max(0.0));
+                }
+                area.show_rows(ui, row_h, rows.len(), |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (depth, e) in &rows[range] {
                         let sel = self.tree.selected.as_ref() == Some(&e.path);
@@ -87,13 +102,17 @@ impl App {
                         let dim = heavy || e.name.starts_with('.');
                         if e.dir {
                             let open = self.tree.expanded.contains(&e.path);
-                            painter.text(
-                                pos2(x, cy),
-                                Align2::LEFT_CENTER,
-                                if open { "▾" } else { "▸" },
-                                ui_font(11.0),
-                                FAINT,
+                            let chev = if open { Icon::ChevronDown } else { Icon::ChevronRight };
+                            paint_icon_scaled(&painter, chev, pos2(x + 3.0, cy), FAINT, 0.8);
+                            paint_icon_scaled(
+                                &painter,
+                                Icon::Folder,
+                                pos2(x + 20.0, cy),
+                                if dim { FAINT } else { MUTED },
+                                0.75,
                             );
+                        } else {
+                            paint_file_icon(&painter, &e.name, pos2(x + 20.0, cy), dim);
                         }
                         let mark =
                             marks.get(&e.path).copied().or_else(|| dirty_dirs.contains(&e.path).then_some(MODIFIED));
@@ -104,8 +123,8 @@ impl App {
                             _ => Color32::from_rgb(0xcc, 0xcc, 0xcc),
                         };
                         let font = if e.dir { strong(13.0) } else { ui_font(13.0) };
-                        let g = elided(&painter, &e.name, font, color, rect.right() - x - 30.0);
-                        painter.galley(pos2(x + 14.0, cy - g.size().y / 2.0), g, color);
+                        let g = elided(&painter, &e.name, font, color, rect.right() - x - 48.0);
+                        painter.galley(pos2(x + 32.0, cy - g.size().y / 2.0), g, color);
                         if let Some(c) = mark {
                             painter.circle_filled(pos2(rect.right() - 12.0, cy), 3.0, c);
                         }

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::domain::agents::Agent;
 use crate::platform::shell::Shell;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -22,6 +23,10 @@ pub struct Config {
     /// Comando extra disponível no botão de terminal (ex.: `claude`).
     pub quick_command: String,
     pub sidebar_width: f32,
+    /// Agente usado para gerar mensagens de commit.
+    pub agent: Agent,
+    /// Procurar novas versões ao abrir e a cada 6 horas.
+    pub auto_update: bool,
 }
 
 impl Default for Config {
@@ -33,6 +38,8 @@ impl Default for Config {
             editor: "code".into(),
             quick_command: "claude".into(),
             sidebar_width: 270.0,
+            agent: Agent::Claude,
+            auto_update: true,
         }
     }
 }

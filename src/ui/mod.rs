@@ -4,6 +4,7 @@ mod app;
 mod commands;
 mod terminals;
 mod theme;
+mod tools;
 mod views;
 mod widgets;
 mod worker;
@@ -14,9 +15,16 @@ pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("devvo")
+            .with_maximized(true)
+            // tamanho usado ao restaurar (sair do maximizado)
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([900.0, 560.0])
-            .with_drag_and_drop(true),
+            .with_drag_and_drop(true)
+            .with_icon(std::sync::Arc::new(eframe::egui::IconData {
+                rgba: crate::platform::icon_art::icon_rgba(64),
+                width: 64,
+                height: 64,
+            })),
         ..Default::default()
     };
     eframe::run_native("devvo", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
@@ -42,9 +50,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::platform::process;
     pub(crate) use crate::platform::shell::{self, Shell};
 
-    pub(crate) use super::app::{App, Confirm, Tab};
+    pub(crate) use super::app::{App, Confirm, Confirmed, Tab};
     pub(crate) use super::commands::Command;
     pub(crate) use super::theme::*;
+    pub(crate) use super::tools::View;
     pub(crate) use super::widgets::*;
     pub(crate) use super::worker::{DiffKey, Job, Msg, Shared};
 }

@@ -9,6 +9,9 @@ pub(crate) struct PickerState {
     pub open: bool,
     pub query: String,
     pub cursor: usize,
+    /// Ranking da última consulta: (consulta, nº de itens, índices). Evita
+    /// reordenar dezenas de milhares de arquivos a cada quadro.
+    cache: Option<(String, usize, Arc<Vec<usize>>)>,
 }
 
 impl PickerState {
@@ -37,7 +40,16 @@ pub(crate) fn picker(
     if !state.open {
         return None;
     }
-    let hits = fuzzy::rank(&state.query, items.iter().map(|i| i.title.as_str()));
+    let hits = match &state.cache {
+        Some((q, n, h)) if *q == state.query && *n == items.len() => h.clone(),
+        _ => {
+            let mut h = fuzzy::rank(&state.query, items.iter().map(|i| i.title.as_str()));
+            h.truncate(300);
+            let h = Arc::new(h);
+            state.cache = Some((state.query.clone(), items.len(), h.clone()));
+            h
+        }
+    };
     let (up, down, enter, esc) = ctx.input_mut(|i| {
         let none = egui::Modifiers::NONE;
         (

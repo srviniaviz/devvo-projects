@@ -159,6 +159,11 @@ impl Session {
         self.parser.lock().unwrap().callbacks().title.clone()
     }
 
+    /// PID do shell (raiz da árvore de processos deste terminal).
+    pub fn pid(&self) -> Option<u32> {
+        self.child.process_id()
+    }
+
     pub fn is_alive(&mut self) -> bool {
         !self.reader_done.load(Ordering::SeqCst) && matches!(self.child.try_wait(), Ok(None))
     }

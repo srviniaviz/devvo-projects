@@ -58,10 +58,12 @@ Name: "{autoprograms}\devvo"; Filename: "{app}\devvo.exe"
 Name: "{autodesktop}\devvo"; Filename: "{app}\devvo.exe"; Tasks: desktopicon
 
 [Run]
+; runasoriginaluser: mesmo quando a instalação foi como administrador, o app
+; (e os terminais que ele abre) roda como o usuário normal, igual ao menu Iniciar.
 ; instalação normal: oferece abrir no fim
-Filename: "{app}\devvo.exe"; Description: "{cm:LaunchProgram,devvo}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\devvo.exe"; Description: "{cm:LaunchProgram,devvo}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 ; atualização silenciosa feita pelo próprio app: reabre sozinho
-Filename: "{app}\devvo.exe"; Flags: nowait; Check: ShouldRelaunch
+Filename: "{app}\devvo.exe"; Flags: nowait runasoriginaluser; Check: ShouldRelaunch
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\Temp\devvo-update"

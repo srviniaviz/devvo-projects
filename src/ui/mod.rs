@@ -2,6 +2,7 @@
 
 mod app;
 mod commands;
+mod editor;
 mod terminals;
 mod theme;
 mod tools;

@@ -71,8 +71,7 @@ impl App {
             self.tree.expanded.insert(x.to_path_buf());
             d = x.parent();
         }
-        self.tree.selected = Some(file.to_path_buf());
-        self.tree.preview = Some((file.to_path_buf(), files::preview(file).map(Arc::new)));
+        self.open_file(file);
         self.tree.scroll_to_selected = true;
     }
 

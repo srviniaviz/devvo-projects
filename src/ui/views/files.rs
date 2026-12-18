@@ -1,5 +1,6 @@
 //! Aba Arquivos: árvore do projeto e pré-visualização.
 
+use crate::ui::editor::NameKind;
 use crate::ui::prelude::*;
 
 impl App {
@@ -64,6 +65,17 @@ impl App {
                         if icon_button(ui, Icon::Refresh, "Recarregar").clicked() {
                             self.tree.cache.clear();
                         }
+                        let add = icon_button(ui, Icon::Plus, "Novo arquivo ou pasta na raiz");
+                        egui::Popup::menu(&add).show(|ui| {
+                            if ui.button("Novo arquivo…").clicked() {
+                                self.ask_name(NameKind::File, project.path.clone());
+                                ui.close();
+                            }
+                            if ui.button("Nova pasta…").clicked() {
+                                self.ask_name(NameKind::Folder, project.path.clone());
+                                ui.close();
+                            }
+                        });
                         if icon_button(
                             ui,
                             Icon::Search,
@@ -135,8 +147,7 @@ impl App {
                                     self.tree.expanded.insert(e.path.clone());
                                 }
                             } else {
-                                self.tree.selected = Some(e.path.clone());
-                                self.tree.preview = Some((e.path.clone(), files::preview(&e.path).map(Arc::new)));
+                                self.open_file(&e.path);
                             }
                         }
                         if resp.double_clicked() && !e.dir {
@@ -172,6 +183,24 @@ impl App {
                                 self.open_external(&dir, None);
                                 ui.close();
                             }
+                            ui.separator();
+                            if ui.button("Novo arquivo…").clicked() {
+                                self.ask_name(NameKind::File, dir.clone());
+                                ui.close();
+                            }
+                            if ui.button("Nova pasta…").clicked() {
+                                self.ask_name(NameKind::Folder, dir.clone());
+                                ui.close();
+                            }
+                            if ui.button("Renomear…").clicked() {
+                                self.ask_name(NameKind::Rename, e.path.clone());
+                                ui.close();
+                            }
+                            if ui.button("Excluir…").clicked() {
+                                self.confirm_trash(e.path.clone());
+                                ui.close();
+                            }
+                            ui.separator();
                             if ui.button("Copiar caminho").clicked() {
                                 ui.ctx().copy_text(e.path.display().to_string());
                                 ui.close();
@@ -184,42 +213,18 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(0x07, 0x07, 0x07))).show(
             ui,
             |ui| {
-                let Some((path, prev)) = self.tree.preview.clone() else {
+                if self.tree.editor.is_some() {
+                    self.editor_view(ui, project);
+                } else if self.tree.preview.is_some() {
+                    self.readonly_view(ui, project);
+                } else {
                     ui.add_space(40.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("Selecione um arquivo para visualizar").color(FAINT));
-                        ui.label(RichText::new("duplo clique abre no programa padrão").color(FAINT).small());
+                        ui.label(RichText::new("Selecione um arquivo para ver e editar").color(FAINT));
+                        ui.label(
+                            RichText::new("Ctrl+S salva · duplo clique abre no programa padrão").color(FAINT).small(),
+                        );
                     });
-                    return;
-                };
-                egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let rel = path.strip_prefix(&project.path).unwrap_or(&path).display().to_string();
-                        ui.label(RichText::new(rel).font(mono(12.5)).color(TEXT));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Abrir").clicked() {
-                                let r = process::open_default(&path);
-                                self.sys(r);
-                            }
-                            if ui.small_button("Editor").clicked() {
-                                let r = process::open_editor(&self.cfg.editor, &path);
-                                self.sys(r);
-                            }
-                            if ui.small_button("Explorer").clicked() {
-                                let r = process::reveal(&path);
-                                self.sys(r);
-                            }
-                        });
-                    });
-                });
-                ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, LINE));
-                match prev {
-                    Ok(lines) => code_view(ui, &lines, true, false),
-                    Err(e) => {
-                        ui.add_space(30.0);
-                        ui.vertical_centered(|ui| ui.label(RichText::new(e).color(MUTED)));
-                    }
                 }
             },
         );

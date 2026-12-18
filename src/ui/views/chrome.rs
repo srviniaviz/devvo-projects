@@ -77,6 +77,7 @@ impl App {
                 Confirmed::Git(op) => self.run_op(op),
                 Confirmed::Docker(a) => self.docker_action(a),
                 Confirmed::Android(a) => self.android_action(a),
+                Confirmed::Trash(p) => self.trash(p),
             }
         } else if close {
             self.confirm = None;

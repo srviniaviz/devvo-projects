@@ -56,3 +56,15 @@ fn update_from_latest_release() {
     // na mesma versão do app, check() não oferece atualização
     println!("check(): {:?}", update::check().unwrap().map(|r| r.version));
 }
+
+/// Manda um arquivo temporário para a Lixeira de verdade.
+#[test]
+#[ignore]
+fn recycle_bin() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("devvo-lixeira-teste.txt");
+    std::fs::write(&f, "pode apagar").unwrap();
+    devvo::platform::trash::to_recycle_bin(&f).unwrap();
+    assert!(!f.exists());
+    assert!(devvo::platform::trash::to_recycle_bin(&f).is_err(), "o que não existe dá erro");
+}

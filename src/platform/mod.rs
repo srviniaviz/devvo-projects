@@ -6,4 +6,5 @@ pub mod process;
 pub mod procstat;
 pub mod shell;
 pub mod titlebar;
+pub mod trash;
 pub mod update;

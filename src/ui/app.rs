@@ -35,6 +35,7 @@ pub(crate) enum Confirmed {
     Git(Op),
     Docker(crate::domain::docker::Action),
     Android(crate::domain::android::Action),
+    Trash(PathBuf),
 }
 
 pub(crate) struct Toast {
@@ -51,6 +52,11 @@ pub(crate) struct Tree {
     pub(crate) preview: Option<(PathBuf, Lines)>,
     /// Rolar a árvore até o selecionado no próximo quadro (ex.: veio do Ctrl+O).
     pub(crate) scroll_to_selected: bool,
+    /// Arquivo aberto para edição (texto UTF-8 de até 1 MB).
+    pub(crate) editor: Option<super::editor::Editor>,
+    /// Por que o arquivo em `preview` não pode ser editado.
+    pub(crate) readonly: Option<String>,
+    pub(crate) prompt: Option<super::editor::NamePrompt>,
 }
 
 pub struct App {
@@ -90,6 +96,10 @@ pub struct App {
     pub(crate) script_picker: PickerState,
     pub(crate) file_picker: PickerState,
     pub(crate) attention_picker: PickerState,
+    /// Ação esperando a decisão sobre alterações não salvas no editor.
+    pub(crate) pending: Option<super::editor::After>,
+    /// Fechamento já confirmado (não pergunta de novo).
+    pub(crate) quitting: bool,
 }
 
 impl App {
@@ -134,6 +144,8 @@ impl App {
             script_picker: PickerState::default(),
             file_picker: PickerState::default(),
             attention_picker: PickerState::default(),
+            pending: None,
+            quitting: false,
         };
         if app.cfg.selected.is_none() {
             app.cfg.selected = app.cfg.projects.first().map(|p| p.path.clone());
@@ -316,6 +328,9 @@ impl App {
         if self.cfg.selected.as_ref() == Some(&path) {
             return;
         }
+        if !self.guard_unsaved(super::editor::After::Project(path.clone())) {
+            return;
+        }
         self.view = View::Project;
         self.cfg.selected = Some(path.clone());
         self.sel_change = None;
@@ -457,7 +472,11 @@ impl eframe::App for App {
         self.avd_dialog(&ctx);
         self.update_dialog(&ctx);
 
+        self.unsaved_dialog(&ctx);
+        self.name_dialog(&ctx);
+
         self.sync_saved_terminals();
+        self.intercept_close(&ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
             self.cfg.save();
         }

@@ -10,6 +10,7 @@ mod files;
 mod history;
 mod palettes;
 mod picker;
+mod pulls;
 mod sidebar;
 mod switcher;
 mod terminal;

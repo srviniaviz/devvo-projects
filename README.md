@@ -96,7 +96,7 @@ restaurar ou descartar.
 | Terminal anterior / próximo | Ctrl+PgUp / Ctrl+PgDn |
 | Terminal externo | Ctrl+Shift+X |
 | Explorer / editor | Ctrl+Shift+E / Ctrl+Shift+O |
-| Abas | Ctrl+1 … Ctrl+4 |
+| Abas | Ctrl+1 … Ctrl+5 |
 | Abrir arquivo pelo nome | Ctrl+O |
 | Buscar texto no projeto | Ctrl+Shift+F |
 | Rodar script do projeto | Ctrl+Shift+R |
@@ -131,6 +131,13 @@ houver seleção, senão interrompe o processo; Ctrl+V cola.
 - **Emuladores Android**: lê os AVDs do Android Studio; iniciar (normal, a frio
   ou apagando os dados), desligar, criar (imagem do sistema + perfil de aparelho),
   editar RAM/núcleos/armazenamento/gráficos e apagar.
+- **Arquivos**: texto UTF-8 de até 1 MB abre editável (Ctrl+S salva mantendo
+  CRLF/LF e BOM); criar, renomear e mandar para a Lixeira pela árvore.
+- **GitHub**: a aba Pull requests mostra as PRs abertas do repositório (suas,
+  pedindo sua revisão e as outras) com CI e revisão; e as notificações do GitHub
+  viram notificações do Windows. O login vem do GitHub CLI (`gh auth login`) ou
+  de um token clássico (`repo`, `notifications`) guardado no Gerenciador de
+  Credenciais do Windows.
 
 ## CI/CD
 

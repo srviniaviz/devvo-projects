@@ -8,6 +8,7 @@ pub mod docker;
 pub mod files;
 pub mod fuzzy;
 pub mod git;
+pub mod github;
 pub mod links;
 pub mod scripts;
 pub mod search;

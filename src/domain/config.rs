@@ -46,6 +46,8 @@ pub struct Config {
     pub agent: Agent,
     /// Procurar novas versões ao abrir e a cada 6 horas.
     pub auto_update: bool,
+    /// Notificações do GitHub viram notificações do Windows.
+    pub github_notify: bool,
     /// Terminais abertos ao fechar o app.
     pub terminals: Vec<SavedTabs>,
     /// Painel de terminal estava visível.
@@ -63,6 +65,7 @@ impl Default for Config {
             sidebar_width: 270.0,
             agent: Agent::Claude,
             auto_update: true,
+            github_notify: true,
             terminals: vec![],
             terminal_open: false,
         }

@@ -69,6 +69,7 @@ pub const BINDINGS: &[(Command, KeyboardShortcut, &str)] = &[
     (Command::Tab(1), KeyboardShortcut::new(CTRL, Key::Num2), "Aba Alterações"),
     (Command::Tab(2), KeyboardShortcut::new(CTRL, Key::Num3), "Aba Branches"),
     (Command::Tab(3), KeyboardShortcut::new(CTRL, Key::Num4), "Aba Histórico"),
+    (Command::Tab(4), KeyboardShortcut::new(CTRL, Key::Num5), "Aba Pull requests"),
     (Command::Settings, KeyboardShortcut::new(CTRL, Key::Comma), "Configurações"),
     (Command::Refresh, KeyboardShortcut::new(Modifiers::NONE, Key::F5), "Atualizar projeto"),
 ];

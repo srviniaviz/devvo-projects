@@ -13,10 +13,11 @@ pub(crate) enum Tab {
     Changes,
     Branches,
     History,
+    Pulls,
 }
 
 impl Tab {
-    pub const ORDER: [Tab; 4] = [Tab::Files, Tab::Changes, Tab::Branches, Tab::History];
+    pub const ORDER: [Tab; 5] = [Tab::Files, Tab::Changes, Tab::Branches, Tab::History, Tab::Pulls];
 }
 
 /// Linhas de texto prontas para exibir, ou o motivo de não poder exibir.
@@ -108,7 +109,8 @@ impl App {
         titlebar::style(cc, [0x10, 0x10, 0x10], [0xb0, 0xb0, 0xb0]);
         let (tx, rx) = channel();
         let cfg = Config::load();
-        let tools = Tools::new();
+        let tools = Tools::new(cfg.github_notify);
+        super::github::spawn_notifier(cc.egui_ctx.clone(), &tools.github);
         let usage = UsageMap::default();
         spawn_usage_monitor(cc.egui_ctx.clone(), tools.usage_roots.clone(), usage.clone());
         let mut app = Self {

@@ -27,6 +27,9 @@ pub(crate) enum Msg {
     /// (verificação pedida pelo usuário?, resultado)
     UpdateChecked(bool, Result<Option<crate::platform::update::Release>, String>),
     UpdateDownloaded(Result<PathBuf, String>),
+    Prs(PathBuf, Result<(crate::domain::github::Repo, Arc<crate::domain::github::PrList>), String>),
+    /// Token do GitHub conferido e salvo (login) ou o erro.
+    TokenSaved(Result<String, String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -42,6 +45,8 @@ pub(crate) enum Job {
     Profiles,
     Tool,
     Update,
+    Prs,
+    Token,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]

@@ -68,3 +68,38 @@ fn recycle_bin() {
     assert!(!f.exists());
     assert!(devvo::platform::trash::to_recycle_bin(&f).is_err(), "o que não existe dá erro");
 }
+
+/// Usa o token do devvo ou do `gh` para ler PRs deste repositório e as notificações.
+#[test]
+#[ignore]
+fn github_api() {
+    use devvo::platform::github;
+    let (token, source) = github::token().expect("sem token (gh auth login ou token salvo)");
+    let login = github::viewer(&token).unwrap();
+    let repo = github::repo_of(std::path::Path::new(".")).unwrap();
+    let prs = github::pull_requests(&token, &repo).unwrap();
+    assert_eq!(prs.viewer, login);
+    let poll = github::notifications(&token, None).unwrap();
+    let n = poll.list.as_ref().map_or(0, Vec::len);
+    println!(
+        "{login} via {source:?}: {} PRs abertas em {}, {n} notificações",
+        prs.mine.len() + prs.to_review.len() + prs.others.len(),
+        repo.full()
+    );
+    // com Last-Modified a segunda consulta pode voltar 304 (lista None); as duas formas valem
+    if let Some(lm) = poll.last_modified.as_deref() {
+        github::notifications(&token, Some(lm)).unwrap();
+    }
+}
+
+/// Mostra uma notificação de teste na central do Windows.
+#[test]
+#[ignore]
+fn windows_toast() {
+    devvo::platform::toast::show(
+        "devvo · teste",
+        "Notificações do GitHub funcionando",
+        "https://github.com/notifications",
+    )
+    .unwrap();
+}

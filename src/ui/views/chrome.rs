@@ -154,6 +154,20 @@ impl App {
                 });
                 changed |= ui.checkbox(&mut self.cfg.auto_update, "Procurar novas versões automaticamente").changed();
                 ui.add_space(12.0);
+                ui.label(RichText::new("GITHUB").font(strong(10.5)).color(FAINT).extra_letter_spacing(0.8));
+                ui.add_space(4.0);
+                self.github_status_line(ui);
+                self.token_form(ui);
+                let mut notify = self.cfg.github_notify;
+                if ui.checkbox(&mut notify, "Avisar no Windows quando chegar notificação do GitHub").changed() {
+                    self.set_github_notify(notify);
+                }
+                ui.label(
+                    RichText::new("Sem token salvo, o devvo usa o login do GitHub CLI (gh auth login).")
+                        .color(FAINT)
+                        .small(),
+                );
+                ui.add_space(12.0);
                 ui.label(RichText::new("ATALHOS").font(strong(10.5)).color(FAINT).extra_letter_spacing(0.8));
                 ui.add_space(4.0);
                 egui::Grid::new("shortcuts").num_columns(2).spacing([24.0, 4.0]).show(ui, |ui| {

@@ -25,6 +25,11 @@ impl App {
 
         // abas
         let changes = st.as_ref().map(|s| s.changed()).unwrap_or(0);
+        // PRs esperando a sua revisão aparecem como contador na aba
+        let reviews = match self.tools.github.prs.get(&project.path) {
+            Some(Ok((_, l))) if !l.to_review.is_empty() => Some(l.to_review.len().to_string()),
+            _ => None,
+        };
         egui::Frame::new().inner_margin(Margin { left: 18, right: 18, top: 0, bottom: 0 }).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -33,6 +38,7 @@ impl App {
                     (Tab::Changes, "Alterações", (changes > 0).then(|| changes.to_string())),
                     (Tab::Branches, "Branches", None),
                     (Tab::History, "Histórico", None),
+                    (Tab::Pulls, "Pull requests", reviews),
                 ];
                 for (t, label, count) in tabs {
                     if tab_button(ui, label, count, self.tab == t).clicked() {
@@ -76,6 +82,7 @@ impl App {
             Tab::Files => self.files_tab(ui, &project, st.as_deref()),
             Tab::Branches => self.branches_tab(ui, &project),
             Tab::History => self.history_tab(ui, &project),
+            Tab::Pulls => self.pulls_tab(ui, &project),
         }
     }
 

@@ -3,6 +3,7 @@
 mod app;
 mod commands;
 mod editor;
+mod github;
 mod terminals;
 mod theme;
 mod tools;

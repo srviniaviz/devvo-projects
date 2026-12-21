@@ -71,10 +71,11 @@ pub(crate) struct Tools {
     pub profiles: Option<Shared<Vec<DeviceProfile>>>,
     pub avd_form: Option<AvdForm>,
     pub update: UpdateState,
+    pub github: crate::ui::github::Github,
 }
 
 impl Tools {
-    pub fn new() -> Self {
+    pub fn new(github_notify: bool) -> Self {
         Self {
             agents: Agent::ALL.into_iter().filter(|a| a.installed()).collect(),
             generating_commit: false,
@@ -90,6 +91,7 @@ impl Tools {
             profiles: None,
             avd_form: None,
             update: UpdateState::default(),
+            github: crate::ui::github::Github::new(github_notify),
         }
     }
 }
@@ -268,6 +270,21 @@ impl App {
                 match res {
                     Ok(msg) if self.cfg.selected.as_ref() == Some(&p) => self.commit_msg = msg,
                     Ok(_) => {}
+                    Err(e) => self.toast(e, true),
+                }
+            }
+            Msg::Prs(p, res) => {
+                self.inflight.remove(&(p.clone(), Job::Prs));
+                self.tools.github.prs.insert(p, res);
+            }
+            Msg::TokenSaved(res) => {
+                self.inflight.remove(&(PathBuf::from("*github*"), Job::Token));
+                self.tools.github.saving = false;
+                match res {
+                    Ok(login) => {
+                        self.toast(format!("GitHub conectado como @{login}"), false);
+                        self.github_changed();
+                    }
                     Err(e) => self.toast(e, true),
                 }
             }
